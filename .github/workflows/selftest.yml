@@ -11,6 +11,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 24]
+        exclude:
+          - { os: macos-latest, node: 20 } # a second Mac often waits so long that the run is cancelled
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
