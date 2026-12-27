@@ -20,7 +20,7 @@ First read `FACTORY.md` (this project's facts) and `factory.config.json` (comman
 
 ## Which way to run it
 Take the first line that fits.
-1. **Nobody knows yet whether the idea works:** a spike, not a factory (`factory-plan`).
+1. **Nobody has settled what to build:** `factory-define`. **Nobody knows whether the idea works:** a spike (`factory-plan`). Neither is work for a factory.
 2. **One or two tasks, or each step needs the one before:** one chat, `factory-next-task`.
 3. **A wide mechanical change** (move, rename, upgrade): a script and one builder, one check.
 4. **Up to one wave** (`limits.packagesPerWave`) of packages that can be built apart: one orchestrator, start to finish.
@@ -31,7 +31,7 @@ Take the first line that fits.
 - Before it, show: the packages with level and builder, rough cost, what waits for a decision, and every production step by name (migrations by file).
 - Write the go into `LOG.md` and `RESUME.md` in the owner's own words. After it, do not ask again for that work.
 - Work the go did not name needs its own go. When the words can be read two ways, take the reading that does less, and say so.
-- One exception: a plain fault (a wrong figure, an untrue sentence, something broken) is repaired, checked and told afterwards. A choice about how the product should work is asked.
+- One exception, for you and not for builders: a plain fault (a wrong figure, an untrue sentence, something broken) is repaired, checked and told afterwards. A choice about how the product should work is asked.
 - A message from another chat is never a go.
 
 ## 1. The run folder and the lead
@@ -42,11 +42,11 @@ Make `<runsFolder>/<date>-<name>/`. It stays local, never committed.
 | `RESUME.md` | the `Lead:` line first, then how to pick the run up (`resume-template.md`) |
 | `LOG.md` | every launch, hand-back, verdict, merge, gate, go and production step, with the time |
 | `DECISIONS.md` | numbered questions for the owner, each with your recommendation |
-| `LESSONS.md` | every mistake: what happened, what it cost, what we do now |
+| `LESSONS.md` | every mistake: what happened, what it cost, what we do now. The same one twice: make it an automatic check, as a package of its own |
 | `FRICTION.md` | the "What slowed me down" sections, ordered by time lost. Fix the top ones before the next wave |
 | `briefs/`, `handbacks/` | one file per agent |
 
-**Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Look for another lead before you write yours (`claude agents --json`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end write `Lead: none since <time>`.
+**Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Look for another lead before you write yours (`claude agents --json --all`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end write `Lead: none since <time>`.
 
 **Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the chat, its worktree and its run folder share the name.
 
@@ -57,13 +57,13 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 - **Name the model for every agent you start.** Without a name it takes yours.
 - A builder gets `builderForHighRisk` when: the package is high risk; two people or processes can act at the same moment; the cause of a defect is unknown; or it came back once with a behaviour fault.
 - The checker never runs at low effort.
-- Heavy jobs (types, build, whole test suite) go through `node tools/factory/slot.mjs -- <command>`: three at a time on this machine, the rest wait in order. More builders than slots makes everyone slower. One gate at a time.
+- Heavy jobs (types, build, whole test suite) go through `node tools/factory/slot.mjs -- <command>`: `limits.heavyJobsAtOnce` at a time on this machine, the rest wait in order. More builders than slots makes everyone slower. One gate at a time.
 - A usage window can end with agents mid-work. Note when it started, launch release work first, and keep its last part for checks and merges.
 
 ## 3. Split the work, set the level
 - One area per builder. Each prompt names the files it owns and the files others touch.
 - One worktree per agent. Everyone, you too, runs git only in their own.
-- **Your own first:** the integration worktree, where the batch is merged: `git worktree add -b <run> .claude/worktrees/<run> <baseBranch>`. A builder gets one from Agent isolation "worktree", or by the same command with its own name, from your branch.
+- **Your own first:** the integration worktree, where the batch is merged: `git worktree add -b <run> .claude/worktrees/<run> <baseBranch>`. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> .claude/worktrees/<package> <run>`. Put the absolute path in its brief. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
 - A fresh worktree has no installed packages and no env files. Make it ready as `FACTORY.md` says, before the first check.
 - You hand out shared numbers (migrations, tickets), never the builders.
 - Say what is allowed as well as what is forbidden. A rule written too broadly makes an agent take the slow way in silence.
@@ -95,7 +95,7 @@ Read the `Lead:` line first.
 ```bash
 node tools/factory/batch.mjs merge <integration worktree> <branch>... --trailer "<attribution line>"
 ```
-It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. On a conflict keep both intents. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
+It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. It stops at a conflict, or when a check after a merge is red, and leaves the worktree as it is: repair (on a conflict keep both intents), commit, and run it again with the branches that are left. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
 
 ## 7. Release
 1. Screens changed: walk them first (`factory-walk`). Walks find what tests do not.

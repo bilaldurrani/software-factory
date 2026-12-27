@@ -5,6 +5,7 @@ Start here: what do you have?
 ```mermaid
 flowchart TD
   Q{What do you have?}
+  Q -->|No spec at all| DF[Define<br/>/factory-define] --> PL
   Q -->|An idea nobody has proven| SP[Spike<br/>/factory-plan]
   Q -->|A feature with a known shape| PL[Plan<br/>/factory-plan]
   Q -->|A bug report| BW[Bug watch<br/>/factory-bug-watch]
@@ -19,6 +20,15 @@ flowchart TD
   N -->|more| F2[The factory, with a<br/>fresh lead after each wave]
 ```
 
+## No spec to first version
+
+```mermaid
+flowchart LR
+  T[Learn<br/>the trade] --> C[Clickable<br/>concept] --> P[Personas<br/>and a judge] --> R[Real<br/>people] --> D[Domain model,<br/>awkward cases] --> S[Stages<br/>and screens] --> X[Cut] --> G([Plan])
+```
+
+Every round can send you back. The story, with an example: [Nobody gave us a spec](NO-SPEC.md).
+
 ## Idea to plan
 
 ```mermaid
@@ -28,8 +38,29 @@ flowchart LR
   R -->|hit| P[Checklist]
   R -->|missed| A2[Next approach,<br/>or stop] --> S
   K -->|yes| P
-  P --> T[Each task: result, proof,<br/>files, level] --> G([Ask for a go])
+  P --> O{Open question the<br/>users would disagree on?}
+  O -->|yes| J[Personas, then a judge,<br/>then the owner] --> T
+  O -->|no| T[Each task: result, proof,<br/>files, level] --> G([Ask for a go])
 ```
+
+### Open spec questions: personas and a judge
+
+Agents play the people a feature affects. Nobody sees the others' answers. A judge weighs the reasons and the owner decides.
+
+```mermaid
+flowchart LR
+  B[Brief<br/>the open questions,<br/>no favourite] --> P1[Who pays]
+  B --> P2[Who uses it<br/>every day]
+  B --> P3[Who cleans up<br/>when it fails]
+  P1 --> J[Judge<br/>weighs reasons,<br/>counts no votes]
+  P2 --> J
+  P3 --> J
+  J -->|recommends| O{Owner}
+  O -->|decides| D[Decisions file] --> C([Checklist])
+  O -->|not sure| R[Ask a real user,<br/>or a spike]
+```
+
+The personas are invented: they find what the plan forgot, they do not prove what people want. [How to run it](../copy-into-your-repo/.claude/skills/factory-define/personas.md).
 
 ## Plan to production: the factory
 

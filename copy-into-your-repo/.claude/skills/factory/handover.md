@@ -2,7 +2,7 @@
 
 A long chat forgets. Its context is cut and summarised, and only what is in a file survives. So a fresh orchestrator takes over after each wave.
 
-Needs Claude Code's background chats (`claude --bg`). Without them, open a new chat yourself and paste the message of step 3.
+Needs Claude Code's background chats (`claude --bg`) and messages between chats, so a recent version. Without them, open a new chat yourself and paste the message of step 3.
 
 ## When
 Whichever comes first: the wave is done, about `limits.packagesPerWave` packages are merged, or your context was cut for the third time.
@@ -16,18 +16,18 @@ Whichever comes first: the wave is done, about `limits.packagesPerWave` packages
 
 **3. Old: start the new one.**
 ```bash
-claude --bg --name <run>-w<n> --model <lead model> --permission-mode <same as yours, never wider> "Use the skill factory, file handover.md: you are the new orchestrator. First call EnterWorktree with the name <run>-w<n> and make your run folder there. Then read <absolute path of RESUME.md>. Merge nothing and start no builder. Wait for my first message, then reply with your read-back."
+claude --bg --name <run>-w<n> --model <lead model> --permission-mode <same as yours, never wider> "Use the skill factory, file handover.md: you are the new orchestrator. First call EnterWorktree with the name <run>-w<n> and make your run folder there. Then read <absolute path of RESUME.md>. Merge nothing, start no builder, push nothing and open no pull request unless FACTORY.md and the go allow it. Wait for my first message, then reply with your read-back."
 ```
 - A background chat cannot write in the main checkout, so it keeps its own worktree and run folder, and reads yours by absolute path.
 - Do not switch that protection off, and do not give it wider permissions than you have.
 - `claude agents --json` shows it runs; `claude logs <id>` shows it is not waiting on a question. Then send it the first message by name.
-- `claude rm <id>` deletes a chat's worktree, run folder included. Copy the folder first.
+- `claude rm <id>` deletes a chat's worktree, run folder included, and old worktrees can be swept away without a question. Git does not see the run folder, so it does not protect it: copy the folder first.
 
 **4. New: check, then read back.** Compare the file with git. Reply once with: your run folder, your session id, every commit you found, your next three actions, what you may not do, and all your questions in one list.
 
 **5. Old: correct and answer.** Repeat once if needed.
 
-**6. The lead changes.** Old: your line becomes `Lead: handed to <name> (session <id>) since <time>, run folder <path>`. From now on you only answer. New: confirm it names you, then write `Lead: <you>` in your own file. You lead only while **both** lines name you.
+**6. The lead changes.** Old: your line becomes `Lead: handed to <name> (session <id>) since <time>, run folder <path>`. From now on you only answer. New: confirm it names you, then write `Lead: <you>` in your own file. You lead only while **both** lines name you. The integration branch and its worktree are yours from now on; make new package worktrees from that branch.
 
 **7. New: trial.** One small package through everything: brief, build, hand-back, check, merge to the integration branch. Until that worked, nothing goes to production.
 

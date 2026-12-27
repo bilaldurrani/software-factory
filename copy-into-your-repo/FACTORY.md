@@ -51,6 +51,8 @@ The skills write to these places. Change a path here and they follow it.
 | Tickets | `docs/tickets/todo/`, then `docs/tickets/done/` |
 | Kept for later | `docs/LATER.md` |
 | Decisions | `docs/DECISIONS.md` |
+| Finding the spec | `docs/define/<name>/` |
+| Personas | `docs/PERSONAS.md` |
 
 ## Roles a tester plays
 | Role | How to sign in locally | What they come to do |

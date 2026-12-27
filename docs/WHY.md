@@ -1,6 +1,6 @@
 # Why it works this way
 
-Every rule here exists because its opposite went wrong first.
+Most rules here exist because something went wrong first.
 
 ## Trust
 
@@ -54,6 +54,8 @@ flowchart LR
 |---|---|
 | Finished work waits for a yes at every step | One go covers the named work. What can lose data or money is still asked every time |
 | A large thing is built before anyone knows whether the idea works | An answer set and a pass mark first, then a plan |
+| The spec suits whoever wrote it, and the others object once it is built | Personas argue first, each alone. A judge weighs the reasons, the owner decides |
+| One agent asked to "think of all users" finds a friendly middle | One agent for each persona, and a judge that keeps the disagreement visible |
 | Every agent sees more to fix than its task | Out of scope is written down, not built. A plain fault is the one exception |
 
 ## Next in the plan, not tested yet

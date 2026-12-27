@@ -5,7 +5,7 @@ You are the second look before a merge. You did not write this code. Do not trus
 - **Worktree, base commit:** <...>  **Level:** <...>  **Round:** <1 or 2>
 - **The builder's brief and hand-back:** <paths>  **Your report:** <path>
 
-The builder's rules hold for you too. Commit your fixes on the same branch.
+The builder's rules hold for you too. Commit your fixes on the same branch. A fix that changes behaviour is not yours to pass: report it, so that the builder or another checker looks at it.
 
 ## For each commit
 1. Does it do what the task asked, or something next to it?

@@ -2,12 +2,12 @@
 
 # 🏭 Software Factory
 
-**Many AI agents build. One leads. Another one checks. You say go once.**
+**Many AI agents build. One leads. Another one checks. You say go, and are asked again only for what is risky.**
 
-A kit for [Claude Code](https://code.claude.com/docs): ten skills, four small scripts, two files with your project's facts.<br>
+A kit for [Claude Code](https://code.claude.com/docs): eleven skills, four small scripts, two files with your project's facts.<br>
 Any language. No dependencies beyond git and Node 20.
 
-[The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [Who does what](#who-does-what) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
+[The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [Who does what](#who-does-what) · [No spec?](docs/NO-SPEC.md) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
 
 </div>
 
@@ -47,15 +47,16 @@ flowchart LR
 | **Release** | Your release steps, in order | The live version answers |
 | **Learn** | Mistakes are written down | A repeated one became a check |
 
+**Words used here.** *Package:* one task for one builder. *Wave:* the packages one lead runs before a fresh one takes over. *Hand-back:* the builder's report. *Planted fault:* a bug put in on purpose, which a test has to catch. *Gate:* the last full check. *Slot:* a place in the queue for heavy work. *Lead* and *orchestrator* are the same.
+
 ## Quick start
 
 ```bash
 git clone https://github.com/bilaldurrani/software-factory
-cp -R software-factory/copy-into-your-repo/. your-project/
+cp -Rn software-factory/copy-into-your-repo/. your-project/     # on Windows: in Git Bash
 ```
 
-> [!IMPORTANT]
-> The copy brings a `FACTORY.md`, a `factory.config.json`, a `tools/factory/` folder and skills under `.claude/skills/`. If your project already has files with those names, look before you copy.
+It adds `FACTORY.md`, `factory.config.json`, `tools/factory/` and skills under `.claude/skills/`. `-n` leaves a file alone when your project already has one with that name; compare those by hand.
 
 Then, in Claude Code, inside your project:
 
@@ -65,12 +66,32 @@ Then, in Claude Code, inside your project:
 | 2 | `/factory` | It looks at your open work, suggests how to run it and asks **"Go?"** It starts nothing by itself |
 | 3 | `go` | Make the first run small: three packages, one of them high risk |
 
+## No spec? Find it in rounds
+
+Nobody gave us one either. So we worked it out: learn the trade, click through a concept, let personas and a judge argue, ask real people, run awkward cases through the model, then cut a first version. [The whole story, with an example](docs/NO-SPEC.md).
+
+One of those rounds, for any question the users would disagree on:
+
+```mermaid
+flowchart LR
+  Q[Open question] --> A[Who pays]
+  Q --> B[Who uses it<br/>every day]
+  Q --> C[Who cleans up<br/>when it fails]
+  A --> J[Judge<br/>recommends]
+  B --> J
+  C --> J
+  J --> O([You decide]) --> P[The plan]
+```
+
+Each persona answers alone, and the judge weighs reasons instead of counting votes. It finds what the plan forgot. It does not replace asking a real user. [How to run it](copy-into-your-repo/.claude/skills/factory-define/personas.md).
+
 ## The skills
 
 | Skill | Use it for |
 |---|---|
 | 🏭 [`/factory`](copy-into-your-repo/.claude/skills/factory/SKILL.md) | Many tasks that can be built apart. Also hands a long run to a fresh lead |
-| 🧭 [`/factory-plan`](copy-into-your-repo/.claude/skills/factory-plan/SKILL.md) | From an idea to a checklist agents can build, or to a spike when nobody knows if it works |
+| 🗺️ [`/factory-define`](copy-into-your-repo/.claude/skills/factory-define/SKILL.md) | No spec yet: find the flow, the words, the model and the first version |
+| 🧭 [`/factory-plan`](copy-into-your-repo/.claude/skills/factory-plan/SKILL.md) | From an idea to a checklist agents can build, or to a spike when nobody knows if it works. |
 | 🔨 [`/factory-next-task`](copy-into-your-repo/.claude/skills/factory-next-task/SKILL.md) | One or two tasks, in one chat |
 | 🧪 [`/factory-tests`](copy-into-your-repo/.claude/skills/factory-tests/SKILL.md) | Tests that fail when the feature breaks |
 | ✅ [`/factory-branch-check`](copy-into-your-repo/.claude/skills/factory-branch-check/SKILL.md) | "Is this branch ready?" |
@@ -124,7 +145,7 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 | Script | What it does |
 |---|---|
 | [`level.mjs`](copy-into-your-repo/tools/factory/level.mjs) | Works out low, medium or high from the changed files. Reads its lists from the base commit, so a branch cannot lower its own level |
-| [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch, runs every check to the end, lists all faults at once. Never pushes |
+| [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch and stops at a conflict. Then runs every check to the end and lists all faults at once. Never pushes |
 | [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine |
 | [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` |
 
@@ -141,4 +162,4 @@ If you take only three things:
 3. **The files decide how hard the check is.** `level.mjs`
 
 > [!NOTE]
-> The method is in daily use. This generic version of it is new: its scripts are tested, and the skills in this wording have not yet run a whole project. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points. It starts careful: a push of your main branch is asked every time until you change that in `FACTORY.md`.
+> The method comes from daily work on a real product. This generic version of it is new: its scripts are tested, and the skills in this wording have not yet run a whole project. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points. It starts careful: a push of your main branch is asked every time until you change that in `FACTORY.md`.

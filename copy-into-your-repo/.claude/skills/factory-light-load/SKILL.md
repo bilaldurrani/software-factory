@@ -14,4 +14,4 @@ While it is on, one heavy command runs at a time across every chat and worktree 
 **Meanwhile:** reading, planning and writing briefs go on. Queue the rest and write the queue down.
 **Off:** only when the owner says they are back. Then start what was queued and say what moved.
 
-It only holds back commands that go through the slot script, so a build or test suite started directly counts as the one job.
+It only holds back commands that go through the slot script, so it cannot see a build or test suite that was started directly. Treat such a one as the one job and start nothing beside it.

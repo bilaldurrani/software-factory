@@ -10,6 +10,7 @@ A plan that lives only in chat does not exist: the agent that builds it cannot f
 ## 1. What kind of work is it?
 | The question | Kind | What you write |
 |---|---|---|
+| "What should it even be?" | **Define** | Nothing here: `factory-define` first |
 | "Does this work at all?" | **Spike** | An answer set and a pass mark. No plan yet |
 | "Build this known flow" | **Feature** | A checklist in `docs/plans/<name>/CHECKLIST.md` |
 | "This is wrong" | **Fix** | A ticket: cause, fix, how we know it is fixed |
@@ -38,7 +39,7 @@ Not in this plan: <...>
 - **One decider per rule.** A business rule (a price, a date limit, who may see something) is answered by one function; every screen, export and message calls it. A task that changes a rule names the function and all its readers. Cannot name them: find them first.
 - **Expand, then contract.** Add the new column or field, move the code, remove the old thing one release later. Production never runs code and data that do not fit.
 - **Tasks that share no files can be built side by side.** Say which.
-- Choices nobody made go to the owner now, each with your recommendation, not to the builder later.
+- **Choices nobody made** go to the owner now, each with your recommendation, not to the builder later. When the people affected would want different things, let personas argue it out first: [`personas.md`](../factory-define/personas.md).
 
 ## 4. Before you ask for a go
 Check the plan against how the product works today and name any contradiction. List what the go must cover: production steps, migrations, spending, high-risk changes. Set the pointer in `docs/plans/CURRENT.md`. Then offer: one chat (`factory-next-task`) or the factory (`/factory suggest`).

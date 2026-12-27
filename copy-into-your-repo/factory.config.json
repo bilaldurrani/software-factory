@@ -8,8 +8,7 @@
     "builder": "sonnet",
     "builderForHighRisk": "opus",
     "checker": "opus",
-    "walker": "sonnet",
-    "helper": "haiku"
+    "walker": "sonnet"
   },
   "limits": {
     "packagesPerWave": 20,

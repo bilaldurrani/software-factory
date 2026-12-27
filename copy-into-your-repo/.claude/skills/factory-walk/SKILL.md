@@ -11,7 +11,7 @@ Tests say the code does what it says. A walk says whether two screens tell the s
 Open every screen in scope as every role, at phone and desktop width, with a browser tool such as Playwright. Per screen: a screenshot, sideways scroll, console and network errors, "undefined", "null" or "NaN" on the page, buttons too small to tap. Compare with the last run and look at what is new. Each flag is a finding; no agent is needed to find it or to check it again.
 
 ## 2. Send testers for the rest
-One role or hand-over per tester, **one at a time** against a local server on throwaway data. Brief:
+One role or hand-over per tester, on the `walker` model, **one at a time** against a local server on throwaway data. Brief:
 
 > You are <role>. You came to <goal>. Use the app at <address>, signed in as <account>. Change no code. After each step write `as described`, `differs` (exactly how) or `not reached` (why). A step you cannot reach in a few minutes is not reached.
 > A fault is **broken** (cannot be done, or an error shows) or **wrong picture** (two screens or roles disagree, a number does not add up, a sentence is untrue). Give the role, width, exact words, screenshot, and whether it is new in this branch or older. Everything else is a note.
