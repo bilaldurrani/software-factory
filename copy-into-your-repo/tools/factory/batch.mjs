@@ -8,7 +8,7 @@
 // gate:  merges nothing, runs every "gate" check.
 // The checks are in factory.config.json: { "name", "run", "mustPrint" (a pattern the output has to hold), "heavy" (false: takes no slot) }.
 // It never pushes, and it will not merge into a protected branch. Only the line "BATCH GOOD" or "GATE GREEN" counts.
-// Logs: <worktree>/.scratch/factory/. The last line is always "END <exit code>".
+// Logs: <worktree>/.scratch/factory/. The last line is always "END <exit code>": without it the run was killed and says nothing.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,20 +33,20 @@ const argv = process.argv.slice(2);
 const at = argv.indexOf("--trailer");
 const trailer = at < 0 ? "" : argv.splice(at, 2)[1];
 const [mode, folder, ...branches] = argv;
-if (!["merge", "check", "gate"].includes(mode) || !folder || (mode === "merge") !== branches.length > 0 || trailer === undefined) {
+if (!["merge", "check", "gate"].includes(mode) || !folder || (mode === "merge") !== branches.length > 0 || branches.some((b) => b.startsWith("-")) || trailer === undefined) {
   console.error(USAGE);
-  process.exit(2);
+  end(2);
 }
 
 const wt = path.resolve(folder);
 const logs = path.join(wt, ".scratch", "factory");
-const dirty = () => git(wt, "status", "--porcelain").split("\n").map((l) => l.trim().replace(/^\S+\s+/, "")).filter((f) => f && !f.startsWith(".scratch"));
+const dirty = () => git(wt, "status", "--porcelain", "--untracked-files=normal").split("\n").map((l) => l.trim().replace(/^\S+\s+/, "")).filter((f) => f && !f.startsWith(".scratch/"));
 const head = () => git(wt, "rev-parse", "--short", "HEAD");
 
-function toLog(command, file) {
+function toLog(command, file, env) {
   return new Promise((resolve) => {
     const out = fs.openSync(file, "w");
-    const child = spawn(command, { cwd: wt, shell: true, stdio: ["ignore", out, out], env: { ...process.env, HEAVY_SLOT_HELD: "1" } });
+    const child = spawn(command, { cwd: wt, shell: true, stdio: ["ignore", out, out], env });
     const done = (code) => {
       fs.closeSync(out);
       resolve(code ?? 1);
@@ -59,11 +59,12 @@ function toLog(command, file) {
 /** Runs one check. Passed means exit 0 and, when the check says so, that its output holds the wanted line: a skipped run can exit 0. */
 async function check({ name, run, mustPrint, heavy = true }) {
   const file = path.join(logs, `${name.replace(/[^\w-]+/g, "-")}.txt`);
-  const release = heavy ? await acquire({ command: run }) : () => {};
+  // Started inside a slot, this run already has one: waiting for a second could wait for itself.
+  const release = heavy && !process.env.HEAVY_SLOT_HELD ? await acquire({ command: run }) : () => {};
   const started = Date.now();
   let code;
   try {
-    code = await toLog(run, file);
+    code = await toLog(run, file, heavy ? { ...process.env, HEAVY_SLOT_HELD: "1" } : process.env);
   } finally {
     release();
   }
@@ -99,17 +100,25 @@ function merge(branch, into) {
   };
 }
 
+if (!fs.existsSync(wt)) stop(`no folder ${wt}`);
+// The empty folder of a removed worktree lies inside the main checkout, and git would work on that one.
+if (git(wt, "rev-parse", "--show-prefix")) stop(`${wt} is not the top folder of a worktree`);
 const { config } = loadConfig(wt, "HEAD");
 const checks = config.checks || {};
 const wanted = checks[mode === "gate" ? "gate" : "batch"] || [];
 if (!wanted.length) stop(`factory.config.json names no "${mode === "gate" ? "gate" : "batch"}" checks: nothing was checked`);
+for (const c of [...(checks.afterEachMerge || []), ...wanted]) {
+  if (!c.name || !c.run) stop(`a check in factory.config.json has no name or no run: ${JSON.stringify(c)}`);
+  new RegExp(c.mustPrint || ""); // a wrong pattern stops here, not later with a merge left open
+}
 fs.mkdirSync(logs, { recursive: true });
 if (dirty().length) stop(`worktree not clean:\n${dirty().slice(0, 5).join("\n")}`);
 
 if (mode === "merge") {
   const into = git(wt, "branch", "--show-current");
   if (!into) stop("no branch is checked out there");
-  if ((config.protectedBranches || ["main", "master"]).includes(into)) stop(`will not merge into ${into}: use an integration branch`);
+  // Any case: on a Mac or Windows disk "git switch MAIN" is main.
+  if ((config.protectedBranches || ["main", "master"]).some((b) => b.toLowerCase() === into.toLowerCase())) stop(`will not merge into ${into}: use an integration branch`);
   for (const b of branches) {
     const commit = merge(b, into);
     if (typeof commit === "string") {
