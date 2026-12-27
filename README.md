@@ -105,7 +105,7 @@ Each persona answers alone, and the judge weighs reasons instead of counting vot
 
 ## Less slop
 
-Three short rule files load by themselves in every Claude Code session of your project.
+Three short rule files load by themselves: code and words in every Claude Code session of your project, screens when Claude works with a screen file.
 
 | Rules | In one line |
 |---|---|
@@ -160,7 +160,7 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 |---|---|
 | [`level.mjs`](copy-into-your-repo/tools/factory/level.mjs) | Works out low, medium or high from the changed files. Reads its lists from the base commit, so a branch cannot lower its own level |
 | [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch and stops at a conflict. Then runs every check to the end and lists all faults at once. Never pushes |
-| [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine |
+| [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine that shares its temp folder |
 | [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` |
 
 ```bash

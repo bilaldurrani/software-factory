@@ -13,6 +13,6 @@ For work where each step needs the last one. Many tasks that can be built apart:
 4. **Check.** While building, only the tests that cover the change. Once before the commit: the whole suite and the `package` checks in `factory.config.json`.
 5. **Tick and commit together:** `[ ]` to `[x]`, the counter at the top, and the code in one commit: `<type>(<area>): <what a person can now do> [Task 1.1]`.
 6. **High risk?** `node tools/factory/level.mjs <base> HEAD`. High: a fresh agent checks it with `.claude/skills/factory/checker-brief.md` before it merges, also when there is no factory running.
-7. **Merge** as "The go" in `FACTORY.md` allows: `node tools/factory/batch.mjs gate .` on the last commit, then a pull request or `git push origin HEAD:<main branch>`. Not covered: leave the branch and say it is ready.
+7. **Merge** as "The go" in `FACTORY.md` allows: `node tools/factory/batch.mjs gate .` on the last commit, then a pull request, or "Release, step by step" in `FACTORY.md`, whose push step is `git push origin HEAD:<main branch>`. Not covered: leave the branch and say it is ready.
 
 Progress is written in one place, the checklist's counter. When every task is ticked, say so and move the pointer.

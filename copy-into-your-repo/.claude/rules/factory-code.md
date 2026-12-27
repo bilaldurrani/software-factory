@@ -17,7 +17,7 @@ The project's own rules win where they differ from these.
 10. **Comments say why,** in one or two lines. Not what the code does, not what changed. No commented-out code.
 11. **No silenced check** (`ignore`, `disable`, `skip`) without the reason on the same line.
 12. **Names say what it is.** Not `data2`, `newHandler`, `helperUtils`, `enhanced...`, `...V2`.
-13. **Small files.** Past about 600 lines, split by responsibility.
+13. **Small files.** Keep a new file under about 600 lines, split by responsibility. An older one that is longer: do not split it on the side.
 
 ## Safety
 14. Access is decided on the server. Queries take parameters, never glued text. No secret and no personal data in code, logs, tests or error messages.

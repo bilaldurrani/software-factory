@@ -42,6 +42,8 @@ Sonnet is enough. Each gets the brief, its own persona and the material (screens
 3. what nobody asked and I need;
 4. what I do not know. A persona may say "no opinion"; it does not make up numbers or facts.
 
+In round 3 of `factory-define` there are no options to choose from yet. Point 1 is then: do your own job in the concept. What can you do, do in part, or not do at all, and where does the work pass to somebody else?
+
 ## 4. One judge
 A stronger agent (Opus) that wrote none of the papers. It reads all of them and the product as it is, and writes `JUDGE.md`:
 

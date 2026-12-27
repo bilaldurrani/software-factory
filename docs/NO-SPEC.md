@@ -41,6 +41,8 @@ Red is where the outside gets a say. Those two corrected us the most.
 
 ## The personas in the example
 
+A persona is an agent that plays one kind of user.
+
 | Persona | Comes to do | Would never accept |
 |---|---|---|
 | **Property manager** | Report once, choose a firm, show the owner why | Finding out from the tenant that nobody came |

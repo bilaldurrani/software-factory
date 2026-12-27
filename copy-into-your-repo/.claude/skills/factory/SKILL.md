@@ -63,7 +63,7 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 ## 3. Split the work, set the level
 - One area per builder. Each prompt names the files it owns and the files others touch.
 - One worktree per package. Everyone, you too, runs git only in their own. The checker takes over the builder's when the builder has stopped, because git allows a branch in one worktree only.
-- **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> .claude/worktrees/<run> <baseBranch>`. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> .claude/worktrees/<package> <run>`. Put the absolute path in its brief. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
+- **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> <project>/.claude/worktrees/<run> <baseBranch>`. `<project>` is the absolute path of the main checkout: a relative path would put the worktree inside a background chat's own, and it would be deleted with that one. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> <project>/.claude/worktrees/<package> <run>`. Put the absolute path in its brief. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
 - A fresh worktree has no installed packages and no env files. Make it ready as `FACTORY.md` says, before the first check.
 - You hand out shared numbers (migrations, tickets), never the builders.
 - Say what is allowed as well as what is forbidden. A rule written too broadly makes an agent take the slow way in silence.
@@ -95,17 +95,17 @@ Read the `Lead:` line first.
 ```bash
 node tools/factory/batch.mjs merge <integration worktree> <branch>... --trailer "<attribution line>"
 ```
-It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. It stops at a conflict, or when a check after a merge is red, and leaves the worktree as it is: repair (on a conflict keep both intents), commit, and run it again with the branches that are left. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
+It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. No `END` line at the bottom: the run was killed, count it as not run. Give it the top folder of the worktree. It stops at a conflict, or when a check after a merge is red, and leaves the worktree as it is: repair (on a conflict keep both intents), commit, and run it again with the branches that are left. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
 
-**Then tick the plan:** the merged tasks and the counter in the checklist, committed on the integration branch. You do it, because no builder owns that file. An unticked task is offered again next time.
+**Then tick the plan:** the merged tasks and the counter in the checklist, committed on the integration branch. You do it, because no builder owns that file. An unticked task is offered again next time. The tick alone needs no new batch check; the gate covers it.
 
 ## 7. Release
 1. Screens changed: walk them first (`factory-walk`). Walks find what tests do not.
 2. `node tools/factory/batch.mjs gate <integration worktree>`. Only `GATE GREEN` counts, on the exact commit you release.
-3. **Has the main branch moved?** `git fetch`, and when `<baseBranch>` has commits you lack, merge it in and run the gate again. Then the main branch gets exactly the gated commit: `git push origin HEAD:<main branch>`, from the integration worktree. The push rule in `FACTORY.md` holds.
-4. Follow "Release, step by step" in `FACTORY.md`, in order, each step after the one before. A dry run that lists anything the go did not name: stop.
+3. **Has the main branch moved?** `git fetch`, and when `<baseBranch>` has commits you lack, merge it in and run the gate again. Do not push yet.
+4. Follow "Release, step by step" in `FACTORY.md`, in order, each step after the one before. Its push step is `git push origin HEAD:<main branch>`, from the integration worktree, on exactly the gated commit. The push rule there holds. A dry run that lists anything the go did not name: stop.
 5. Look at the live version and its errors before you say it is live.
-6. Tidy up: remove the worktrees and branches **you** made and that are merged (`git worktree remove <path>`, `git branch -d <branch>`; when git refuses, something is not saved: never force it). Git says nothing about ignored files, so first look for a run folder or hand-back in there and copy it out.
+6. Tidy up: remove the worktrees and branches **you** made and that are merged (`git worktree remove <path>`; when it refuses, something is not saved: never force it. Then, after `git fetch`, `git merge-base --is-ancestor <branch> <baseBranch>`: exit 0 means merged, and only then `git branch -D <branch>`). Git says nothing about ignored files, so first look for a run folder or hand-back in there and copy it out.
 
 Tell the owner once a day, one line per medium change that shipped: what a person now sees. Notify them when you need an answer, when a release stops, and when the work they wait for is done. Not for progress.
 

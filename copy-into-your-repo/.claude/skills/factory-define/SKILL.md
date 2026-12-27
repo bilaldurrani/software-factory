@@ -13,7 +13,7 @@ Everything goes in `docs/define/<name>/`, numbered in reading order, with a `REA
 | # | Round | What you make | Who attacks it | Go on when |
 |---|---|---|---|---|
 | 1 | **Learn the trade** | One page: who does what, in which order, on which papers, in the trade's own words. Every line marked *seen*, *told* or *guess* | The owner, and anyone who does the job | The owner says "yes, that is how it goes" |
-| 2 | **Clickable concept** | The main journeys, end to end, on made-up data. No database, no logins | A walker for each journey, then a judge | A stranger can follow it without help |
+| 2 | **Clickable concept** | The main journeys, end to end, on made-up data. No database, no logins | A tester for each journey, then a judge | A stranger can follow it without help |
 | 3 | **Personas** | What each role can do, can do in part, or cannot do; and where work falls between two roles | Four to eight personas, one judge ([`personas.md`](personas.md)) | Every gap is taken, refused or parked by the owner |
 | 4 | **Real people** | A call or a demo with the ones who will pay for it or use it | They do | What they said is written down and the first page is corrected |
 | 5 | **Domain model** | The things, their names, which belongs to which, and their states | Made-up cases, run through it on paper (below) | A new case breaks nothing that is in the first version |

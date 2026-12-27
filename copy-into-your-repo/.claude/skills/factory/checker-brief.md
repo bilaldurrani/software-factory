@@ -25,7 +25,7 @@ The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too
 2. **Replace:** is what it replaced deleted?
 3. **Simplest:** is there a layer, option or type nobody needs?
 4. **Place:** is each new file where the project's structure says?
-5. **Slop:** read the diff against `.claude/rules/`. Which lines did the task not need? Look for a layer with one user, a guard against what cannot happen, an error turned into an empty result, a comment that repeats the code, sample data that ships, a claim nobody checked. Name them with file and line; the builder takes them out.
+5. **Slop:** read the diff against `.claude/rules/`. Which lines did the task not need? Look for a layer with one user, a guard against what cannot happen, an error turned into an empty result, a comment that repeats the code, sample data that ships, a claim nobody checked. Take out the plain ones yourself and report the rest with file and line. Slop alone is no reason for a second round.
 
 ## Report
 Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the line of each check that shows its result, word for word, and "What slowed me down". Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left. Final reply: at most 120 words, verdicts first.

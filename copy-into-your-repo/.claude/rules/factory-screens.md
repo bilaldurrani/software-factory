@@ -11,6 +11,6 @@ paths:
 4. **One main action per view,** for this person's next step. A disabled button says why. Waiting for somebody: say for whom.
 5. **Known patterns, not inventions.** Ask "are you sure?" only for what cannot be undone.
 6. **No decoration that says nothing:** gradients, glow, an icon on every heading, cards inside cards, big numbers nobody uses, a welcome text above the work.
-7. **Real content.** No lorem ipsum, invented figures, testimonials or logos.
+7. **Real content.** No lorem ipsum, invented figures, testimonials or logos. A concept or demo that says it is one may use made-up data.
 8. **Everyone can use it:** works by keyboard with a visible focus, enough contrast, labels on fields, never colour alone.
 9. **Look at it** in a browser before you say it works.
