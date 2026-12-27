@@ -13,10 +13,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { CONFIG, isEntry } from "./config.mjs";
+import { isEntry, loadConfig } from "./config.mjs";
 
 // 5 GB, or a quarter of a small machine. macOS counts only untouched pages as free, so there the number says nothing and is not used.
-const MIN_FREE_GB = Number(process.env.HEAVY_MIN_FREE_GB ?? (process.platform === "darwin" ? 0 : Math.min(5, Math.floor(os.totalmem() / 1024 ** 3 / 4))));
+const askedGb = Number(process.env.HEAVY_MIN_FREE_GB ?? NaN);
+const MIN_FREE_GB = askedGb >= 0 ? askedGb : process.platform === "darwin" ? 0 : Math.min(5, Math.floor(os.totalmem() / 1024 ** 3 / 4));
 export const MIN_FREE_BYTES = MIN_FREE_GB * 1024 ** 3;
 const DEFAULT_SLOTS = 3;
 const POLL_MS = 10_000;
@@ -26,13 +27,13 @@ const machineStart = () => Date.now() - os.uptime() * 1000;
 const HELD = "HEAVY_SLOT_HELD";
 
 export function slotCount(env = process.env) {
-  const n = Number(env.HEAVY_SLOTS);
-  if (Number.isInteger(n) && n > 0) return n;
+  let inConfig;
   try {
-    return JSON.parse(fs.readFileSync(CONFIG, "utf8")).limits.heavyJobsAtOnce || DEFAULT_SLOTS;
+    inConfig = loadConfig(process.cwd()).config.limits.heavyJobsAtOnce;
   } catch {
-    return DEFAULT_SLOTS; // not started from the root of a project with the kit
+    // not started from the root of a project with the kit
   }
+  return [env.HEAVY_SLOTS, inConfig].map(Number).find((n) => Number.isInteger(n) && n > 0) ?? DEFAULT_SLOTS;
 }
 
 /** The fields of a Linux process after its name (which may hold spaces and brackets): the state first. */
@@ -69,9 +70,11 @@ export function processStart(pid, platform = process.platform, spawned = spawnSy
     }
   }
   const [cmd, args] = platform === "win32"
-    ? ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `$p = Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue; if ($p.StartTime) { $p.StartTime.ToFileTimeUtc() } else { 'none' }`]]
+    ? ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `$p = Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue; if (!$p) { 'none' } elseif ($p.StartTime) { $p.StartTime.ToFileTimeUtc() }`]]
     : ["ps", ["-o", "lstart=", "-p", String(Number(pid))]];
-  const r = spawned(cmd, args, { encoding: "utf8", timeout: 20_000, windowsHide: true });
+  // ps writes the time in the language and time zone of whoever asks: the same for everyone, or a live holder looks like another process.
+  const env = { ...process.env, LC_ALL: "C", TZ: "UTC0" };
+  const r = spawned(cmd, args, { encoding: "utf8", timeout: 20_000, windowsHide: true, env });
   if (r.error || r.status !== 0) return null;
   const out = r.stdout.trim();
   if (!out) return null;
@@ -178,7 +181,7 @@ export async function acquire({
     }
     if (now() - said >= 60_000) {
       said = now();
-      const why = ahead.length >= limit ? `${ahead.length} ahead (${ahead.map((e) => `${(e.command || "?").slice(0, 60)}, process ${e.pid}`).join("; ")})` : `${(free / 1024 ** 3).toFixed(1)} GB free, ${MIN_FREE_GB} needed`;
+      const why = ahead.length >= limit ? `${ahead.length} ahead (${ahead.map((e) => `${(e.command || "?").slice(0, 60)}, process ${e.pid}`).join("; ")})` : `${(free / 1024 ** 3).toFixed(1)} GB free, ${MIN_FREE_GB} needed (HEAVY_MIN_FREE_GB=0 switches this off)`;
       const note = light === null ? "" : `light load is on since ${when(light)} (one heavy command at a time), `;
       log(`slot: waiting, ${note}${why}.`);
     }
@@ -187,7 +190,12 @@ export async function acquire({
 }
 
 /** One argument as the shell must get it (npm is a .cmd file on Windows, so the command goes through a shell). */
-const quoted = (a) => (/^[\w./:=@,+-]+$/.test(a) ? a : process.platform === "win32" ? `"${a.replaceAll('"', '\\"')}"` : `'${a.replaceAll("'", "'\\''")}'`);
+function quoted(a) {
+  if (/^[\w./:=@,+-]+$/.test(a)) return a;
+  if (process.platform !== "win32") return `'${a.replaceAll("'", "'\\''")}'`;
+  // A quote is doubled, so cmd does not take it for the end; backslashes before a quote are doubled too, or they would escape it.
+  return `"${a.replace(/(\\*)("|$)/g, (_, slashes, quote) => slashes + slashes + quote + quote)}"`;
+}
 
 function run(command, env) {
   return new Promise((resolve, reject) => {
