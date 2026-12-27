@@ -15,7 +15,22 @@ Find out what the repository already says: `CLAUDE.md` or `AGENTS.md`, the readm
 
 Test the lists on real history: run `node tools/factory/level.mjs <commit>~1 <commit>` on up to ten recent changes (not the very first commit: it has nothing before it). A payment change that comes out medium means a path is missing.
 
-## 3. Ask only what the repository cannot tell
+## 3. The coding rules
+`.claude/rules/factory-code.md`, `factory-words.md` and `factory-screens.md` load by themselves in every session of this project, also outside the factory. Compare them with `CLAUDE.md`, `AGENTS.md` and the code. Two rules that contradict: the project's own stays, and you change or remove the line in the kit's file. Show the owner what you changed.
+
+**A rule is advice until a check holds it.** Propose checks for what a tool can see, from what the project already has or its language offers:
+
+| Rule | What a tool can count |
+|---|---|
+| Nothing left behind | unused files, exports and dependencies |
+| Write it once | copied blocks |
+| Real types, no empty catch, no silenced check | lint rules |
+| Small files | lines per file |
+| No secrets | a secret scan |
+
+An old project has many of these already. Do not clean up first: write today's count in a file and let the check fail only when it rises (`factory-tests`, "Limits that only go down"). New tools need the owner's yes.
+
+## 4. Ask only what the repository cannot tell
 One message, all questions at once, each with your recommendation:
 1. How far does a go reach: a finished branch, or production?
 2. Is a push of the main branch asked every time? (Recommended at the start: yes.)
@@ -26,7 +41,7 @@ One message, all questions at once, each with your recommendation:
 7. Who gives the go, and how do I reach them? May feature branches be pushed without asking?
 8. How is it released, step by step, and what happens when the live version breaks?
 
-## 4. Finish
+## 5. Finish
 - Add `.scratch/`, `.claude/worktrees/` and the `runsFolder` to `.gitignore`.
 - `node --test tools/factory/selftest.mjs` passes.
 - `factory-bug-watch` has its own blanks. Fill them in only if the owner wants it.

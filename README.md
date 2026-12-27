@@ -4,7 +4,7 @@
 
 **Many AI agents build. One leads. Another one checks. You say go, and are asked again only for what is risky.**
 
-A kit for [Claude Code](https://code.claude.com/docs): eleven skills, four small scripts, two files with your project's facts.<br>
+A kit for [Claude Code](https://code.claude.com/docs): eleven skills, three rule files, four small scripts, two files with your project's facts.<br>
 Any language. No dependencies beyond git and Node 20.
 
 [The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [Who does what](#who-does-what) · [No spec?](docs/NO-SPEC.md) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
@@ -58,7 +58,7 @@ cp -Rn software-factory/copy-into-your-repo/. your-project/
 
 On Windows run this in Git Bash. PowerShell's own `cp` puts the folder in the wrong place.
 
-It adds `FACTORY.md`, `factory.config.json`, `tools/factory/` and skills under `.claude/skills/`. `-n` leaves a file alone when your project already has one with that name; compare those by hand.
+It adds `FACTORY.md`, `factory.config.json`, `tools/factory/`, and skills and rules under `.claude/`. `-n` leaves a file alone when your project already has one with that name; compare those by hand.
 
 Then, in Claude Code, inside your project:
 
@@ -102,6 +102,18 @@ Each persona answers alone, and the judge weighs reasons instead of counting vot
 | 🐛 [`/factory-bug-watch`](copy-into-your-repo/.claude/skills/factory-bug-watch/SKILL.md) | From a bug report to a confirmed fix |
 | 📌 [`/factory-park`](copy-into-your-repo/.claude/skills/factory-park/SKILL.md) | "Good idea, not now", with a date to look again |
 | 🌙 [`/factory-light-load`](copy-into-your-repo/.claude/skills/factory-light-load/SKILL.md) | Go easy on the computer while you need it |
+
+## Less slop
+
+Three short rule files load by themselves in every Claude Code session of your project.
+
+| Rules | In one line |
+|---|---|
+| [Code](copy-into-your-repo/.claude/rules/factory-code.md) | Look for what exists, write the smallest change, nothing for later, delete what you replace |
+| [Words](copy-into-your-repo/.claude/rules/factory-words.md) | Plain, once, no advertising, no claim without a source |
+| [Screens](copy-into-your-repo/.claude/rules/factory-screens.md) | Your own components, every state, phone first, no decoration that says nothing |
+
+Rules alone are advice, so two things hold them: the checker reads every diff for lines the task did not need, and setup proposes checks that count what a tool can see. Your own rules win where they differ.
 
 ## Who does what
 

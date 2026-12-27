@@ -19,6 +19,7 @@ You build one package. Other builders work at the same time, each in their own w
 - A blocked action is not done another way. Report it.
 
 ## How to work
+- The rules in `.claude/rules/` hold: code, words, screens. Read them if they are not already in your context.
 - A failing test first, then the change. Commit in small steps: you may be stopped at any moment.
 - Look for an existing helper before writing one. Delete what you replace, its tests and exports included.
 - A test makes its own data, takes dates from the same helper as the code, and has no fixed waits. Never "any" existing row.

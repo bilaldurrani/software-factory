@@ -22,6 +22,18 @@ Most rules here exist because something went wrong first.
 | Many builds at once take each other's memory | One queue for heavy work across the whole machine |
 | A rule written too broadly makes an agent take the slow way in silence | Say what is allowed too. Every hand-back ends with "What slowed me down" |
 
+## Slop
+
+Code that works and nobody would have written: a second helper beside the first, an option without a user, a comment that repeats the line below it.
+
+| The trap | The rule |
+|---|---|
+| Every agent writes its own helper, because it did not look | Search first. The checker asks which existing helper this could have used |
+| "To be safe": layers, options and guards for things that never happen | Nothing for later. The checker names every line the task did not need |
+| A failed read is caught and shown as an empty list | An error is handled or passed on. "Could not load" is not "nothing there" |
+| The new one is built, and the old one stays | What is replaced is deleted in the same change |
+| Rules are written down and slowly forgotten | A tool counts what it can. Today's count is the limit, and it only goes down |
+
 ## Merging
 
 ```mermaid
