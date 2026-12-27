@@ -9,26 +9,37 @@
 import { CONFIG, git, isEntry, loadConfig } from "./config.mjs";
 
 /** What agents obey and what judges them is never low, whatever the lists say. */
-const ALWAYS_CHECKED = [CONFIG, "FACTORY.md", "CLAUDE.md", "AGENTS.md", ".claude", "tools/factory", ":(glob)**/CLAUDE.md"];
+const ALWAYS_CHECKED = [CONFIG, "FACTORY.md", "tools/factory", ":(glob)**/CLAUDE.md", ":(glob)**/AGENTS.md", ":(glob)**/.claude/**"];
+/** For the lists that protect: src/Money is the folder src/money on a Mac or Windows disk. */
+const ANY_CASE = "--icase-pathspecs";
 
-const changed = (cwd, base, tip, patterns) => {
+function changed(cwd, base, tip, patterns, ...options) {
   if (patterns && !patterns.length) return [];
-  const out = git(cwd, "-c", "core.quotePath=false", "diff", "--no-renames", "--name-status", `${base}...${tip}`, "--", ...(patterns || []));
-  return out ? out.split("\n").map((l) => ({ status: l[0], file: l.slice(l.indexOf("\t") + 1) })) : [];
-};
+  // Each file is two fields: ":<old mode> <new mode> <old id> <new id> <status>" and the name.
+  const fields = git(cwd, ...options, "diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", `${base}...${tip}`, "--", ...(patterns || [])).split("\0");
+  const files = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    files.push({ file: fields[i + 1], added: fields[i].endsWith(" A"), plain: /^:(000|100)\d{3} (000|100)\d{3} /.test(fields[i]) });
+  }
+  return files;
+}
 
 export function levelOf(cwd, base, tip) {
   const { config, from } = loadConfig(cwd, base);
   const lists = config.levels || {};
+  for (const name of ["high", "low", "neverLow", "newTests"]) {
+    if (lists[name] && !Array.isArray(lists[name])) throw new Error(`levels.${name} in ${CONFIG} has to be a list: ["a/path"]`);
+  }
   const all = changed(cwd, base, tip);
   if (!all.length) throw new Error(`nothing changed between ${base} and ${tip}`);
-  const names = (patterns) => new Set(changed(cwd, base, tip, patterns || []).map((c) => c.file));
+  const names = (patterns, ...options) => new Set(changed(cwd, base, tip, patterns || [], ...options).map((c) => c.file));
 
-  const high = [...names(lists.high)];
+  const high = [...names(lists.high, ANY_CASE)];
   if (high.length) return { level: "high", because: high, from };
 
-  const low = names(lists.low), never = names([...(lists.neverLow || []), ...ALWAYS_CHECKED]), tests = names(lists.newTests);
-  const notLow = all.filter((c) => never.has(c.file) || !(low.has(c.file) || (c.status === "A" && tests.has(c.file)))).map((c) => c.file);
+  const low = names(lists.low), never = names([...(lists.neverLow || []), ...ALWAYS_CHECKED], ANY_CASE), tests = names(lists.newTests);
+  // A submodule or a link is never low: what it brings in is not in the diff.
+  const notLow = all.filter((c) => !c.plain || never.has(c.file) || !(low.has(c.file) || (c.added && tests.has(c.file)))).map((c) => c.file);
   return notLow.length ? { level: "medium", because: notLow, from } : { level: "low", because: all.map((c) => c.file), from };
 }
 

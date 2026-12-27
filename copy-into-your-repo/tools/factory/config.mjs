@@ -10,17 +10,25 @@ export const git = (cwd, ...args) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 ** 2 }).trim();
 
 export function loadConfig(cwd, commit) {
+  let text, from = "the working folder";
   if (commit) {
     try {
-      return { config: JSON.parse(git(cwd, "show", `${commit}:${CONFIG}`)), from: `commit ${git(cwd, "rev-parse", "--short", commit)}` };
-    } catch (e) {
-      if (e instanceof SyntaxError) throw new Error(`${CONFIG} at ${commit} is not valid JSON: ${e.message}`);
+      text = git(cwd, "show", `${commit}:${CONFIG}`);
+      from = `commit ${git(cwd, "rev-parse", "--short", commit)}`;
+    } catch {
       // Not in that commit yet: the first run after the kit was copied in.
     }
   }
-  const file = path.join(cwd, CONFIG);
-  if (!fs.existsSync(file)) throw new Error(`no ${CONFIG} in ${cwd}: run /factory setup first`);
-  return { config: JSON.parse(fs.readFileSync(file, "utf8")), from: "the working folder" };
+  if (text === undefined) {
+    const file = path.join(cwd, CONFIG);
+    if (!fs.existsSync(file)) throw new Error(`no ${CONFIG} in ${cwd}: run /factory setup first`);
+    text = fs.readFileSync(file, "utf8").trim(); // trim also takes the mark some Windows editors put in front
+  }
+  try {
+    return { config: JSON.parse(text), from };
+  } catch (e) {
+    throw new Error(`${CONFIG} in ${from} is not valid JSON: ${e.message}`);
+  }
 }
 
 function real(file) {
