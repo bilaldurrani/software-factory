@@ -1,0 +1,30 @@
+# Builder brief: run <name>, package <name>
+
+You build one package. Other builders work at the same time, each in their own worktree.
+
+- **Task:** <what a person can do afterwards, or no longer sees; how we know it is done>
+- **Worktree, branch, base commit:** <...>
+- **Files you own:** <...>  **Files others touch:** <...>
+- **Level:** <low, medium, high>  **Shared numbers for you:** <migration number, or "none">
+- **Hand-back file:** <path>
+- **Already ruled out:** <...>
+
+## Rules
+- Work, and run git, only in your worktree. Never push, never `git stash`.
+- Only the files you own. Need another one? Say so in the hand-back. A defect outside your task: report it, do not fix it.
+- A choice nobody made: build nothing for it. Write the options and your recommendation.
+- Do not touch the gate or the rules: `tools/factory/`, `factory.config.json`, `FACTORY.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, test and lint settings.
+- Never open, print or copy a secrets file. A project script that loads one itself is allowed.
+- Scratch files only in `.scratch/` in your worktree.
+- A blocked action is not done another way. Report it.
+
+## How to work
+- A failing test first, then the change. Commit in small steps: you may be stopped at any moment.
+- Look for an existing helper before writing one. Delete what you replace, its tests and exports included.
+- A test makes its own data, takes dates from the same helper as the code, and has no fixed waits. Never "any" existing row.
+- A rewritten test: plant a fault for each rule it holds, see it fail, write that down.
+
+## Before the hand-back
+On your last commit, run the tests that name what you changed, and every `package` check in `factory.config.json`, each heavy one as `node tools/factory/slot.mjs -- <command>`. Run them all to the end, then fix all failures together, then run them again. Do not run the whole suite or the gate: the orchestrator does, once per batch.
+
+Follow `handback-format.md`. Start the file within 15 minutes and update it after each commit. Final reply: at most 100 words.

@@ -1,0 +1,45 @@
+{
+  "about": "Facts the factory scripts need. /factory setup fills this in for your project. The words (who the owner is, how you release, what must never be lost) are in FACTORY.md.",
+  "baseBranch": "origin/main",
+  "protectedBranches": ["main", "master"],
+  "runsFolder": ".factory/runs",
+  "models": {
+    "lead": "opus",
+    "builder": "sonnet",
+    "builderForHighRisk": "opus",
+    "checker": "opus",
+    "walker": "sonnet",
+    "helper": "haiku"
+  },
+  "limits": {
+    "packagesPerWave": 20,
+    "checkOneLowPackageIn": 5,
+    "heavyJobsAtOnce": 3
+  },
+  "levels": {
+    "high": ["db/migrations", "src/auth", "src/payments", "src/permissions", ".github/workflows"],
+    "low": ["docs", "README.md"],
+    "neverLow": ["package.json"],
+    "newTests": [":(glob)tests/**/*.test.*"]
+  },
+  "checks": {
+    "package": [
+      { "name": "types", "run": "npx tsc --noEmit" },
+      { "name": "lint", "run": "npm run lint" }
+    ],
+    "afterEachMerge": [
+      { "name": "types", "run": "npx tsc --noEmit" }
+    ],
+    "batch": [
+      { "name": "types", "run": "npx tsc --noEmit" },
+      { "name": "lint", "run": "npm run lint" },
+      { "name": "tests", "run": "npm test" }
+    ],
+    "gate": [
+      { "name": "types", "run": "npx tsc --noEmit" },
+      { "name": "lint", "run": "npm run lint" },
+      { "name": "tests", "run": "npm test" },
+      { "name": "build", "run": "npm run build" }
+    ]
+  }
+}

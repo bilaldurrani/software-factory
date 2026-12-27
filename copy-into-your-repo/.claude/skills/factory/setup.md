@@ -1,0 +1,32 @@
+# `setup`: fit the kit to this project
+
+Once per project. You fill in `FACTORY.md` and `factory.config.json`, and add three lines to `.gitignore`. No agent, and no commit before the owner's yes.
+
+## 1. Read before asking
+Find out what the repository already says: `CLAUDE.md` or `AGENTS.md`, the readme, the package file and its scripts, the CI workflows, the folder tree, the migrations folder, the last 50 commits, how it is deployed.
+
+## 2. Fill in what you can prove
+- **checks:** use the project's own commands. `package`: fast ones a builder runs alone (types, lint of what changed). `batch`: everything that can break when branches meet (types, lint, whole test suite). `gate`: batch, plus build, database tests, and whatever CI runs. Give a check `mustPrint` when its tool can exit 0 without having run, for example `"mustPrint": "[1-9]\\d* passed"`.
+- **Run each command once** on the current main branch, through the slot script. One that is already red goes to the owner now: a gate that starts red teaches everyone to ignore it.
+- **levels.high:** the paths for money, access and sign-in, permissions, migrations, deleting data, anything that sends to real people, prompts of AI features, deployment. Show the owner the list.
+- **levels.low:** start with documents only. Add a path when a few weeks show it is safe.
+- **levels.neverLow:** the package file, test settings, lint settings, CI.
+- **protectedBranches, baseBranch:** from git.
+
+Test the lists on real history: run `node tools/factory/level.mjs <commit>~1 <commit>` on ten recent merges. A payment change that comes out medium means a path is missing.
+
+## 3. Ask only what the repository cannot tell
+One message, all questions at once, each with your recommendation:
+1. How far does a go reach: a finished branch, or production?
+2. Is a push of the main branch asked every time? (Recommended at the start: yes.)
+3. What data may never be lost?
+4. What spending limit needs a question?
+5. Which roles use the product, and how does a tester sign in locally?
+6. How does a fresh worktree get its packages and its test settings?
+
+## 4. Finish
+- Add `.scratch/`, `.claude/worktrees/` and the `runsFolder` to `.gitignore`.
+- `node --test tools/factory/selftest.mjs` passes.
+- `factory-bug-watch` has its own blanks. Fill them in only if the owner wants it.
+- **The kit has to be in git before the first run.** Worktrees and the level script read it from the base branch, so without this step nothing works. Show the diff, and after a yes commit it and bring it to `baseBranch` (`origin/main` means pushed).
+- Show both files, name every `<...>` that is left, and suggest a first run: **three small packages, one of them high risk**, so every station is used once while it is cheap.
