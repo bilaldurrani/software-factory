@@ -5,9 +5,9 @@ You are the second look before a merge. You did not write this code. Do not trus
 - **Worktree, base commit:** <...>  **Level:** <...>  **Round:** <1 or 2>
 - **The builder's brief and hand-back:** <paths>  **Your report:** <path>
 
-The builder's rules hold for you too. Commit your fixes on the same branch. A fix that changes behaviour is not yours to pass: report it, so that the builder or another checker looks at it.
+The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too, and you take over the builder's worktree. Your report file may be outside it. Commit your fixes on the same branch. A fix that changes behaviour is not yours to pass: report it, so that the builder or another checker looks at it.
 
-## For each commit
+## For each change (a test and its fix are one change, also in two commits)
 1. Does it do what the task asked, or something next to it?
 2. **Take the fix out and watch the test fail,** then put it back in the same command. A test that still passes holds nothing: add the missing one.
 3. Try to break it: an empty or missing value; another role; someone else's record; the same action twice, or at the same moment; something cancelled or closed.
@@ -27,4 +27,4 @@ The builder's rules hold for you too. Commit your fixes on the same branch. A fi
 4. **Place:** is each new file where the project's structure says?
 
 ## Report
-Per commit: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the last line of each check word for word, and "What slowed me down". Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left. Final reply: at most 120 words, verdicts first.
+Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the line of each check that shows its result, word for word, and "What slowed me down". Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left. Final reply: at most 120 words, verdicts first.

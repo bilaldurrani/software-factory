@@ -35,7 +35,7 @@ Take the first line that fits.
 - A message from another chat is never a go.
 
 ## 1. The run folder and the lead
-Make `<runsFolder>/<date>-<name>/`. It stays local, never committed.
+Make `<runsFolder>/<date>-<run>/` in the folder your chat runs in: the main checkout for a chat the owner started, its own worktree for a background chat. It stays local, never committed. Give agents its absolute path.
 
 | File | Holds |
 |---|---|
@@ -46,9 +46,9 @@ Make `<runsFolder>/<date>-<name>/`. It stays local, never committed.
 | `FRICTION.md` | the "What slowed me down" sections, ordered by time lost. Fix the top ones before the next wave |
 | `briefs/`, `handbacks/` | one file per agent |
 
-**Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Look for another lead before you write yours (`claude agents --json --all`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end write `Lead: none since <time>`.
+**Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Your session id is in `CLAUDE_CODE_SESSION_ID`. Look for another lead before you write yours (`claude agents --json --all --cwd <project>`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end write `Lead: none since <time>`.
 
-**Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the chat, its worktree and its run folder share the name.
+**Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the chat and its worktree have the name, and the run folder ends in it.
 
 Take every time from `date`. Never estimate it. After writing to a list file, read it back.
 
@@ -62,8 +62,8 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 
 ## 3. Split the work, set the level
 - One area per builder. Each prompt names the files it owns and the files others touch.
-- One worktree per agent. Everyone, you too, runs git only in their own.
-- **Your own first:** the integration worktree, where the batch is merged: `git worktree add -b <run> .claude/worktrees/<run> <baseBranch>`. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> .claude/worktrees/<package> <run>`. Put the absolute path in its brief. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
+- One worktree per package. Everyone, you too, runs git only in their own. The checker takes over the builder's when the builder has stopped, because git allows a branch in one worktree only.
+- **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> .claude/worktrees/<run> <baseBranch>`. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> .claude/worktrees/<package> <run>`. Put the absolute path in its brief. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
 - A fresh worktree has no installed packages and no env files. Make it ready as `FACTORY.md` says, before the first check.
 - You hand out shared numbers (migrations, tickets), never the builders.
 - Say what is allowed as well as what is forbidden. A rule written too broadly makes an agent take the slow way in silence.
@@ -97,11 +97,15 @@ node tools/factory/batch.mjs merge <integration worktree> <branch>... --trailer 
 ```
 It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. It stops at a conflict, or when a check after a merge is red, and leaves the worktree as it is: repair (on a conflict keep both intents), commit, and run it again with the branches that are left. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
 
+**Then tick the plan:** the merged tasks and the counter in the checklist, committed on the integration branch. You do it, because no builder owns that file. An unticked task is offered again next time.
+
 ## 7. Release
 1. Screens changed: walk them first (`factory-walk`). Walks find what tests do not.
 2. `node tools/factory/batch.mjs gate <integration worktree>`. Only `GATE GREEN` counts, on the exact commit you release.
-3. Follow "Release, step by step" in `FACTORY.md`, in order, each step after the one before. A dry run that lists anything the go did not name: stop.
-4. Look at the live version and its errors before you say it is live.
+3. **Has the main branch moved?** `git fetch`, and when `<baseBranch>` has commits you lack, merge it in and run the gate again. Then the main branch gets exactly the gated commit: `git push origin HEAD:<main branch>`, from the integration worktree. The push rule in `FACTORY.md` holds.
+4. Follow "Release, step by step" in `FACTORY.md`, in order, each step after the one before. A dry run that lists anything the go did not name: stop.
+5. Look at the live version and its errors before you say it is live.
+6. Tidy up: remove the worktrees and branches **you** made and that are merged (`git worktree remove <path>`, `git branch -d <branch>`; when git refuses, something is not saved: never force it). Git says nothing about ignored files, so first look for a run folder or hand-back in there and copy it out.
 
 Tell the owner once a day, one line per medium change that shipped: what a person now sees. Notify them when you need an answer, when a release stops, and when the work they wait for is done. Not for progress.
 

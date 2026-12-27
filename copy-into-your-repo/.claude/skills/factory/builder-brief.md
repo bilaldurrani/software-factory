@@ -10,7 +10,7 @@ You build one package. Other builders work at the same time, each in their own w
 - **Already ruled out:** <...>
 
 ## Rules
-- Work, and run git, only in your worktree. Never push, never `git stash`.
+- Work, and run git, only in your worktree. Your hand-back file is the one exception. Never push, never `git stash`.
 - Only the files you own. Need another one? Say so in the hand-back. A defect outside your task: report it, do not fix it.
 - A choice nobody made: build nothing for it. Write the options and your recommendation.
 - Do not touch the gate or the rules: `tools/factory/`, `factory.config.json`, `FACTORY.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, test and lint settings.
@@ -27,4 +27,4 @@ You build one package. Other builders work at the same time, each in their own w
 ## Before the hand-back
 On your last commit, run the tests that name what you changed, and every `package` check in `factory.config.json`, each heavy one as `node tools/factory/slot.mjs -- <command>`. Run them all to the end, then fix all failures together, then run them again. Do not run the whole suite or the gate: the orchestrator does, once per batch.
 
-Follow `handback-format.md`. Start the file within 15 minutes and update it after each commit. Final reply: at most 100 words.
+Follow `.claude/skills/factory/handback-format.md`. Start the file within 15 minutes and update it after each commit. Final reply: at most 100 words.

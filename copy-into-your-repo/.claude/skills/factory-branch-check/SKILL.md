@@ -5,7 +5,7 @@ description: 'Is this branch ready to merge? Run the project checks, then read t
 
 # Branch check
 
-1. **Machines first.** `node tools/factory/level.mjs <base> HEAD`, then every `batch` check in `factory.config.json`, all to the end.
+1. **Machines first.** `node tools/factory/level.mjs <base> HEAD`, then every `batch` check, all to the end: `node tools/factory/batch.mjs check .`
 2. **Then read** `git diff $(git merge-base HEAD <base>)` against four lists:
 
 **Data:** each schema change is a new migration with its way back; safe on rows that exist; nothing dropped that running code still reads; a change of state that involves money runs in one transaction.

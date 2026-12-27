@@ -3,10 +3,10 @@
 Read-only. Start no agent, change no file. It ends with one question: "Go?"
 
 ## Read, in this order
-1. **Running chats:** `claude agents --json --all`, and every `Lead:` line in the run folders (`runsFolder`, here and in each folder of `git worktree list`). A lead that is running: say who. The answer is then to work through that chat or hand over from it, never to start a second one.
+1. **Running chats:** `claude agents --json --all --cwd <project>`, and every `Lead:` line in the run folders (`runsFolder`, here and in each folder of `git worktree list`). A lead that is running: say who. The answer is then to work through that chat or hand over from it, never to start a second one.
 2. **Git:** `git status --short`, `git worktree list`, `git branch --no-merged <baseBranch>`. Say so when the local copy is behind the remote.
 3. **The last run:** the newest `RESUME.md` whole, and only the end of its `LOG.md`. A resume note older than the last log lines is out of date: say so and do not plan from it.
-4. **The work:** the active plan's open tasks, open rows in `DECISIONS.md`, open tickets, and anything in the "kept for later" list that has come due.
+4. **The work:** the active plan's open tasks, open rows in `DECISIONS.md`, open tickets, and anything in the "kept for later" list that has come due. Nothing open: say so and ask what to build (`factory-plan`).
 5. **The machine:** the newest gate result and the commit it ran on, free memory, how much of the usage window is left if you can tell.
 
 Where a note and git disagree, git is right, and you report the note.

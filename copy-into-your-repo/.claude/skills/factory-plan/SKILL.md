@@ -42,6 +42,6 @@ Not in this plan: <...>
 - **Choices nobody made** go to the owner now, each with your recommendation, not to the builder later. When the people affected would want different things, let personas argue it out first: [`personas.md`](../factory-define/personas.md).
 
 ## 4. Before you ask for a go
-Check the plan against how the product works today and name any contradiction. List what the go must cover: production steps, migrations, spending, high-risk changes. Set the pointer in `docs/plans/CURRENT.md`. Then offer: one chat (`factory-next-task`) or the factory (`/factory suggest`).
+Check the plan against how the product works today and name any contradiction. List what the go must cover: production steps, migrations, spending, high-risk changes. Set the pointer in `docs/plans/CURRENT.md`. **After the owner's yes, commit the plan and bring it to `baseBranch`:** builders start from there and cannot see a plan that is only on your disk. Then offer: one chat (`factory-next-task`) or the factory (`/factory suggest`).
 
 A choice by the owner is written in `docs/DECISIONS.md`: date, what, who, why, what else was possible. Never invent a reason; write "not recorded".

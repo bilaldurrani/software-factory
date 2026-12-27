@@ -53,8 +53,10 @@ flowchart LR
 
 ```bash
 git clone https://github.com/bilaldurrani/software-factory
-cp -Rn software-factory/copy-into-your-repo/. your-project/     # on Windows: in Git Bash
+cp -Rn software-factory/copy-into-your-repo/. your-project/
 ```
+
+On Windows run this in Git Bash. PowerShell's own `cp` puts the folder in the wrong place.
 
 It adds `FACTORY.md`, `factory.config.json`, `tools/factory/` and skills under `.claude/skills/`. `-n` leaves a file alone when your project already has one with that name; compare those by hand.
 

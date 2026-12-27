@@ -7,6 +7,8 @@ Written <YYYY-MM-DD HH:MM, from `date`>, from scratch. Last line of `LOG.md` at 
 Older than the end of `LOG.md`? Then do not use it. Where it disagrees with git, git is right.
 Model: <checked at HH:MM>. Permission mode: <mode>. The owner is <here | away since ...>.
 
+To take over: no other lead may be running, then put your name on the first line (`handover.md` says how two leads change). Questions for the owner: `<absolute path of DECISIONS.md>`.
+
 ## The go
 > <the owner's own words, with date and time>
 

@@ -13,7 +13,7 @@ Find out what the repository already says: `CLAUDE.md` or `AGENTS.md`, the readm
 - **levels.neverLow:** the package file, test settings, lint settings, CI.
 - **protectedBranches, baseBranch:** from git.
 
-Test the lists on real history: run `node tools/factory/level.mjs <commit>~1 <commit>` on ten recent merges. A payment change that comes out medium means a path is missing.
+Test the lists on real history: run `node tools/factory/level.mjs <commit>~1 <commit>` on up to ten recent changes (not the very first commit: it has nothing before it). A payment change that comes out medium means a path is missing.
 
 ## 3. Ask only what the repository cannot tell
 One message, all questions at once, each with your recommendation:
@@ -23,6 +23,8 @@ One message, all questions at once, each with your recommendation:
 4. What spending limit needs a question?
 5. Which roles use the product, and how does a tester sign in locally?
 6. How does a fresh worktree get its packages and its test settings?
+7. Who gives the go, and how do I reach them? May feature branches be pushed without asking?
+8. How is it released, step by step, and what happens when the live version breaks?
 
 ## 4. Finish
 - Add `.scratch/`, `.claude/worktrees/` and the `runsFolder` to `.gitignore`.
