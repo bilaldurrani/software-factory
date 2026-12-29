@@ -35,7 +35,7 @@ Take the first line that fits.
 - A message from another chat is never a go.
 
 ## 1. The run folder and the lead
-Make `<runsFolder>/<date>-<run>/` in the folder your chat runs in: the main checkout for a chat the owner started, its own worktree for a background chat. It stays local, never committed. Give agents its absolute path.
+Make `<runsFolder>/<date>-<run>/` in the main checkout, or, for a background chat, in the integration worktree (section 3): Claude Code does not let it write in the main checkout. It stays local, never committed. Give agents its absolute path.
 
 | File | Holds |
 |---|---|
@@ -56,9 +56,9 @@ Track run state with `tools/factory/state.mjs`:
 
 **Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Your session id is in `CLAUDE_CODE_SESSION_ID`. Look for another lead before you write yours (`claude agents --json --all --cwd <project>`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end release it with `state.mjs lead <runDir> --lead none`.
 
-**The guard is off by default.** `tools/factory/guard.mjs` is an experimental hook, and nothing here relies on it: the rules in the briefs hold with or without it. If the project's `.claude/settings.json` names it and it stops a builder from writing in its own worktree, say so to the owner; do not work around it.
+**The guard is off by default.** `tools/factory/guard.mjs` is an experimental hook, and nothing here relies on it: the rules in the briefs hold with or without it. It knows an agent by its type, so start them as section 3 says. If the project's `.claude/settings.json` names it and it stops work your brief allows, say so to the owner; do not work around it.
 
-**Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the chat and its worktree have the name, and the run folder ends in it.
+**Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the run folder ends in the chat's name. The integration worktree and its branch keep the name `<run>` to the end.
 
 Take every time from `date`. Never estimate it. After writing to a list file, read it back.
 
@@ -73,7 +73,8 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 ## 3. Split the work, set the level
 - One area per builder. Each prompt names the files it owns and the files others touch.
 - One worktree per package. Everyone, you too, runs git only in their own. The checker takes over the builder's when the builder has stopped, because git allows a branch in one worktree only.
-- **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> <project>/.claude/worktrees/<run> <baseBranch>`. `<project>` is the absolute path of the main checkout: a relative path would put the worktree inside a background chat's own, and it would be deleted with that one. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> <project>/.claude/worktrees/<package> <run>`. Put the absolute path in its brief. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
+- **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> <project>/.claude/worktrees/<run> <baseBranch>`. `<project>` is the absolute path of the main checkout: a relative path can put one worktree inside another, and it would be deleted with that one. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> <project>/.claude/worktrees/<package> <run>`. Put the absolute path in its brief.
+- **Start a builder as agent type `factory-builder`, a checker as `factory-checker`** (`.claude/agents/`), with the model named in the call. They run in your folder, so the type tells them to begin every command with `cd "<worktree>" &&`. **Never move your own chat into a worktree** (`EnterWorktree`, `claude --worktree`): Claude Code then stops you, and every agent you start, from writing or running git in any other. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
 - A fresh worktree has no installed packages and no env files. Make it ready as `FACTORY.md` says, before the first check.
 - You hand out shared numbers (migrations, tickets), never the builders.
 - Say what is allowed as well as what is forbidden. A rule written too broadly makes an agent take the slow way in silence.
@@ -86,7 +87,7 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 | Medium | Everything not listed | Automatic and a full check; a walk when a screen changed |
 | High | Money, access, sign-in, migrations, deleting data, `levels.high`, or any modified/deleted file in `levels.highTests` | The same, with planted faults |
 
-A changed or deleted test, the gate's own tools and the files agents obey are never low. Modifying or deleting a test listed in `levels.highTests` makes the package high (adding a new test file follows normal rules). `levels.holdout` lists scenarios meant for checkers only. Only the experimental guard reads that list, so do not count on builders not having seen them. A change to the gate or the rules is a package of its own.
+A changed or deleted test, the gate's own tools and the files agents obey are never low. Modifying or deleting a test listed in `levels.highTests` makes the package high (adding a new test file follows normal rules). `levels.holdout` lists scenarios meant for checkers only. Only the experimental guard reads that list, so do not count on builders not having seen them. A change to the gate or the rules is a package of its own; with the guard on, no builder can make it, so you do.
 
 **One in five:** number low packages in the order they come back, before reading them. `node tools/factory/level.mjs --pick <N>` says which get the full check. Do not tell the builder.
 

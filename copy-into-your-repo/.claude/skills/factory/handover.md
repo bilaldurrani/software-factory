@@ -38,12 +38,13 @@ When you want the old Claude Code chat to spawn and verify the next one without 
 
 **2. Old: start the new chat.**
 ```bash
-claude --bg --name <run>-w<n> --model <lead model> --permission-mode <same as yours, never wider> "Use the skill factory, file handover.md: you are the new orchestrator. First call EnterWorktree with the name <run>-w<n> and make your run folder there. Then read <absolute path of RESUME.md>. Merge nothing, start no builder, push nothing and open no pull request unless FACTORY.md and the go allow it. Wait for my first message, then reply with your read-back."
+claude --bg --name <run>-w<n> --model <lead model> --permission-mode <same as yours, never wider> "Use the skill factory, file handover.md: you are the new orchestrator. Do not call EnterWorktree. Make your run folder in <absolute path of the integration worktree>/<runsFolder>/. Then read <absolute path of RESUME.md>. Merge nothing, start no builder, push nothing and open no pull request unless FACTORY.md and the go allow it. Wait for my first message, then reply with your read-back."
 ```
-- A background chat cannot write in the main checkout, so it keeps its own worktree and run folder, and reads yours by absolute path.
-- Do not switch that protection off, and do not give it wider permissions than you have.
+- Start it from the main checkout. Claude Code does not let a background chat write there, only in worktrees below it. So its run folder is in the integration worktree, and it reads yours by absolute path.
+- It must not enter a worktree itself. Claude Code would then stop it, and every builder it starts, from writing in any other.
+- Do not switch these protections off, and do not give it wider permissions than you have.
 - `claude agents --json` shows it runs; `claude logs <id>` shows it is not waiting on a question. Then send it the first message by name.
-- `claude rm <id>` deletes a chat's worktree, run folder included. Git does not see the run folder, so copy it out first.
+- The run folder goes when the integration worktree is removed. Git does not see it, so copy it out first.
 
 **3. New: check, then read back.** Compare `RESUME.md` with git. Reply once with: your run folder, your session id, every commit you found, your next three actions, what you may not do, and all your questions in one list.
 

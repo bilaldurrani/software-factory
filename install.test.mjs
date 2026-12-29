@@ -38,6 +38,7 @@ test("first-time install copies the kit into a new directory", (t) => {
   assert.ok(!fs.existsSync(path.join(target, ".claude", "settings.json")), "the guard is opt-in: the installer adds no hook");
   assert.ok(fs.existsSync(path.join(target, ".claude", "rules", "factory-words.md")));
   assert.ok(fs.existsSync(path.join(target, ".claude", "skills", "factory", "SKILL.md")));
+  assert.ok(fs.existsSync(path.join(target, ".claude", "agents", "factory-builder.md")));
 
   const defaultCfg = fs.readFileSync(path.join(KIT_DIR, "factory.config.json"), "utf8");
   assert.equal(fs.readFileSync(path.join(target, "factory.config.json"), "utf8"), defaultCfg);
@@ -93,6 +94,7 @@ test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.con
   fs.writeFileSync(path.join(target, "tools", "factory", "batch.mjs"), "// old batch\n", "utf8");
   fs.writeFileSync(path.join(target, ".claude", "rules", "factory-words.md"), "# old rule\n", "utf8");
   fs.writeFileSync(path.join(target, ".claude", "skills", "factory", "SKILL.md"), "# old skill\n", "utf8");
+  fs.writeFileSync(path.join(target, ".claude", "agents", "factory-builder.md"), "# old agent\n", "utf8");
   fs.rmSync(path.join(target, "tools", "factory", "state.mjs"));
 
   const res = runInstaller([target, "--upgrade", "--preset", "go"]);
@@ -109,13 +111,14 @@ test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.con
     "tools/factory/state.mjs",
     ".claude/rules/factory-words.md",
     ".claude/skills/factory/SKILL.md",
+    ".claude/agents/factory-builder.md",
   ]) {
     const expected = fs.readFileSync(path.join(KIT_DIR, rel), "utf8");
     const actual = fs.readFileSync(path.join(target, rel), "utf8");
     assert.equal(actual, expected, `${rel} should match kit source after --upgrade`);
   }
 
-  assert.match(res.stdout, /1 added, 3 updated, \d+ kept/);
+  assert.match(res.stdout, /1 added, 4 updated, \d+ kept/);
 });
 
 test("CLI rejects missing target, unknown preset, and unknown flag", (t) => {

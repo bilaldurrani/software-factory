@@ -165,6 +165,84 @@ test("guard.mjs allows Claude memory and scratch writes, allows checker reading 
   cleanupWorktrees({ root: repo, names: ["pkg-check"], mergedInto: "main" });
 });
 
+// The skill has the lead make each worktree and name it in the brief. So the agent's hook events carry the LEAD'S folder as cwd, its session id, and an agent_id.
+const agentName = (file) => fs.readFileSync(path.join(here, "../../.claude/agents", file), "utf8").match(/^name: (.+)$/m)[1].trim();
+for (const leadSits of ["in the main checkout", "in the main checkout, as a background chat after a handover", "in its own worktree, after a handover"]) {
+  test(`guard.mjs: agents started by a lead that sits ${leadSits}`, () => {
+    const handedOver = leadSits.includes("handover");
+    const made = ["ship-it", "ship-it-w2", "pkg-a"].map((name) => createWorktree({ root: repo, name, from: "main" }).path);
+    const [integrationWt, leadWt, pkgWt] = made;
+    const leadCwd = leadSits.startsWith("in its own") ? leadWt : repo;
+    const runDir = path.join(leadSits.includes("background") ? integrationWt : leadCwd, ".factory", "runs", `2026-12-31-ship-it${handedOver ? "-w2" : ""}`);
+    initRun(runDir, { run: handedOver ? "ship-it-w2" : "ship-it", lead: "ship-it", session: "sess-ship", go: "Ship", base: "main" });
+
+    const as = (who, tool_name, tool_input) => evaluate({ session_id: "sess-ship", cwd: leadCwd, ...who, tool_name, tool_input }, { env: { FACTORY_ROLE: "lead" } });
+    const lead = {}, builder = { agent_id: "a1", agent_type: agentName("factory-builder.md") }, checker = { agent_id: "a2", agent_type: agentName("factory-checker.md") };
+    const file = (...p) => ({ file_path: path.join(...p) }), sh = (command) => ({ command });
+    const ok = (label, r) => assert.equal(r.allow, true, `${label} was blocked: ${r.reason}`);
+    const no = (label, r, why) => { assert.equal(r.allow, false, `${label} was allowed`); assert.match(r.reason, why); };
+
+    for (const [name, who] of [["builder", builder], ["checker", checker]]) {
+      ok(`${name} writes in the package's worktree`, as(who, "Write", file(pkgWt, "src", "new", "a.js")));
+      ok(`${name} writes its hand-back in the run folder`, as(who, "Write", file(runDir, "handbacks", "pkg-a.md")));
+      ok(`${name} commits`, as(who, "Bash", sh(`cd "${pkgWt}" && git add -A && git commit -m x`)));
+      no(`${name} writes in the main checkout`, as(who, "Write", file(repo, "ok.mjs")), /not in a package worktree/);
+      no(`${name} writes in the integration worktree`, as(who, "Write", file(integrationWt, "ok.mjs")), /not in a package worktree/);
+      no(`${name} writes in the lead's worktree`, as(who, "Write", file(leadWt, "ok.mjs")), /not in a package worktree/);
+      no(`${name} pushes`, as(who, "Bash", sh(`git -C "${pkgWt}" push origin pkg-a`)), /git push/);
+      no(`${name} stashes`, as(who, "Bash", sh(`cd "${pkgWt}" && git stash`)), /git stash/);
+      no(`${name} merges a batch`, as(who, "Bash", sh("node tools/factory/batch.mjs merge . pkg-a")), /lead only/);
+    }
+    no("builder edits the config in its worktree", as(builder, "Edit", file(pkgWt, "factory.config.json")), /governance/);
+    no("builder reads a hidden test in its worktree", as(builder, "Read", file(pkgWt, "tests", "holdout", "secret.test.mjs")), /holdout/);
+    no("builder reads a hidden test in the main checkout", as(builder, "Read", file(repo, "tests", "holdout", "secret.test.mjs")), /holdout/);
+    no("builder resets", as(builder, "Bash", sh(`cd "${pkgWt}" && git reset --hard`)), /reset/);
+    no("an agent of another type reads a hidden test", as({ agent_id: "a3", agent_type: "general-purpose" }, "Read", file(pkgWt, "tests", "holdout", "secret.test.mjs")), /holdout/);
+    ok("checker reads a hidden test", as(checker, "Read", file(pkgWt, "tests", "holdout", "secret.test.mjs")));
+
+    ok("lead settles a conflict in the integration worktree", as(lead, "Edit", file(integrationWt, "ok.mjs")));
+    ok("lead merges a batch", as(lead, "Bash", sh(`node tools/factory/batch.mjs merge "${integrationWt}" pkg-a`)));
+    ok("lead pushes the release", as(lead, "Bash", sh(`cd "${integrationWt}" && git push origin HEAD:main`)));
+
+    fs.rmSync(runDir, { recursive: true, force: true });
+    cleanupWorktrees({ root: repo, names: ["ship-it", "ship-it-w2", "pkg-a"], mergedInto: "main" });
+  });
+}
+
+test("guard.mjs: with no run led, an agent may write in the folder it runs in and in a worktree, but still not push", () => {
+  const quiet = path.join(repo, ".factory", "no-run");
+  const wt = createWorktree({ root: repo, name: "pkg-quiet", from: "main" });
+  const chat = createWorktree({ root: repo, name: "some-chat", from: "main" });
+  const as = (tool_name, tool_input, cwd = repo) => evaluate({ session_id: "s", agent_id: "a1", agent_type: "general-purpose", cwd, tool_name, tool_input }, { env: { FACTORY_RUN_DIR: quiet } });
+  assert.equal(as("Write", { file_path: path.join(repo, "notes.txt") }).allow, true);
+  assert.equal(as("Write", { file_path: path.join(wt.path, "notes.txt") }).allow, true);
+  assert.equal(as("Write", { file_path: path.join(wt.path, "notes.txt") }, chat.path).allow, true);
+  assert.equal(as("Bash", { command: "git push" }).allow, false);
+  cleanupWorktrees({ root: repo, names: ["pkg-quiet", "some-chat"], mergedInto: "main" });
+});
+
+test("guard.mjs: an agent is judged by its own lead's run, and a worktree of another project is not its place", () => {
+  const integrationWt = createWorktree({ root: repo, name: "mine", from: "main" }).path;
+  const runs = path.join(repo, ".factory", "runs");
+  const mine = path.join(runs, "2027-01-01-mine"), newer = path.join(runs, "2027-01-02-other");
+  initRun(mine, { run: "mine", lead: "mine", session: "sess-mine", go: "Go", base: "main" });
+  initRun(newer, { run: "other", lead: "other", session: "sess-other", go: "Go", base: "main" });
+  const write = (...p) => evaluate({ session_id: "sess-mine", agent_id: "a1", agent_type: "factory-builder", cwd: repo, tool_name: "Write", tool_input: { file_path: path.join(...p) } }, { env: {} });
+  assert.equal(write(integrationWt, "a.txt").allow, false, "a newer run by another lead must not hide whose integration worktree this is");
+
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "factory-other-project-"));
+  try {
+    git(elsewhere, "init", "-q", "-b", "main");
+    git(elsewhere, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x");
+    git(elsewhere, "worktree", "add", "-q", "-b", "pkg", path.join(elsewhere, "wt"));
+    assert.equal(write(elsewhere, "wt", "a.txt").allow, false);
+  } finally {
+    fs.rmSync(elsewhere, { recursive: true, force: true });
+  }
+  for (const d of [mine, newer]) fs.rmSync(d, { recursive: true, force: true });
+  cleanupWorktrees({ root: repo, names: ["mine"], mergedInto: "main" });
+});
+
 test("state.mjs snapshot preserves hand-written notes in RESUME.md", () => {
   const runDir = path.join(repo, ".factory", "runs", "2026-12-30-preserve");
   initRun(runDir, { run: "preserve-test", lead: "lead-1", session: "s-1", go: "Build X", base: "main" });
