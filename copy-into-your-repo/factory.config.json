@@ -15,30 +15,33 @@
     "checkOneLowPackageIn": 5,
     "heavyJobsAtOnce": 3
   },
+  "secrets": ["*.pem", "*.key", "secrets/**"],
   "levels": {
     "high": ["db/migrations", "src/auth", "src/payments", "src/permissions", ".github/workflows"],
+    "highTests": ["tests/auth", "tests/payments"],
+    "holdout": ["tests/holdout"],
     "low": ["docs", "README.md"],
-    "neverLow": ["package.json"],
+    "neverLow": ["package.json", "package-lock.json"],
     "newTests": [":(glob)tests/**/*.test.*"]
   },
   "checks": {
     "package": [
-      { "name": "types", "run": "npx tsc --noEmit" },
-      { "name": "lint", "run": "npm run lint" }
+      { "name": "types", "run": "npx tsc --noEmit", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "lint", "run": "npm run lint", "heavy": false, "parallel": true, "timeoutSeconds": 120 }
     ],
     "afterEachMerge": [
-      { "name": "types", "run": "npx tsc --noEmit" }
+      { "name": "types", "run": "npx tsc --noEmit", "timeoutSeconds": 180 }
     ],
     "batch": [
-      { "name": "types", "run": "npx tsc --noEmit" },
-      { "name": "lint", "run": "npm run lint" },
-      { "name": "tests", "run": "npm test" }
+      { "name": "types", "run": "npx tsc --noEmit", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "lint", "run": "npm run lint", "heavy": false, "parallel": true, "timeoutSeconds": 120 },
+      { "name": "tests", "run": "npm test", "requires": ["types"], "mustPrint": "pass", "timeoutSeconds": 600 }
     ],
     "gate": [
-      { "name": "types", "run": "npx tsc --noEmit" },
-      { "name": "lint", "run": "npm run lint" },
-      { "name": "tests", "run": "npm test" },
-      { "name": "build", "run": "npm run build" }
+      { "name": "types", "run": "npx tsc --noEmit", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "lint", "run": "npm run lint", "heavy": false, "parallel": true, "timeoutSeconds": 120 },
+      { "name": "tests", "run": "npm test", "requires": ["types"], "mustPrint": "pass", "timeoutSeconds": 600 },
+      { "name": "build", "run": "npm run build", "requires": ["types"], "timeoutSeconds": 300 }
     ]
   }
 }

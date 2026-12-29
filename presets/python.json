@@ -1,0 +1,47 @@
+{
+  "about": "Python preset for Software Factory (pytest, ruff, mypy). Review and adjust paths and commands with /factory setup.",
+  "baseBranch": "origin/main",
+  "protectedBranches": ["main", "master"],
+  "runsFolder": ".factory/runs",
+  "models": {
+    "lead": "opus",
+    "builder": "sonnet",
+    "builderForHighRisk": "opus",
+    "checker": "opus",
+    "walker": "sonnet"
+  },
+  "limits": {
+    "packagesPerWave": 20,
+    "checkOneLowPackageIn": 5,
+    "heavyJobsAtOnce": 3
+  },
+  "secrets": ["*.pem", "*.key", ".pypirc", "secrets/**"],
+  "levels": {
+    "high": ["migrations", "alembic/versions", "src/auth", "src/billing", "src/permissions", ".github/workflows"],
+    "highTests": ["tests/auth", "tests/billing"],
+    "holdout": ["tests/holdout"],
+    "low": ["docs", "README.md"],
+    "neverLow": ["pyproject.toml", "requirements.txt", "poetry.lock", "uv.lock"],
+    "newTests": [":(glob)tests/**/test_*.py"]
+  },
+  "checks": {
+    "package": [
+      { "name": "lint", "run": "ruff check .", "heavy": false, "parallel": true, "timeoutSeconds": 120 },
+      { "name": "types", "run": "mypy src", "heavy": false, "parallel": true, "timeoutSeconds": 180 }
+    ],
+    "afterEachMerge": [
+      { "name": "types", "run": "mypy src", "timeoutSeconds": 180 }
+    ],
+    "batch": [
+      { "name": "lint", "run": "ruff check .", "heavy": false, "parallel": true, "timeoutSeconds": 120 },
+      { "name": "types", "run": "mypy src", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "tests", "run": "pytest -q", "requires": ["types"], "mustPrint": "passed", "timeoutSeconds": 600 }
+    ],
+    "gate": [
+      { "name": "lint", "run": "ruff check .", "heavy": false, "parallel": true, "timeoutSeconds": 120 },
+      { "name": "types", "run": "mypy src", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "tests", "run": "pytest -q", "requires": ["types"], "mustPrint": "passed", "timeoutSeconds": 600 },
+      { "name": "build", "run": "python -m build", "requires": ["tests"], "timeoutSeconds": 300 }
+    ]
+  }
+}

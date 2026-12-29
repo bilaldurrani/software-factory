@@ -1,0 +1,47 @@
+{
+  "about": "Java / Gradle preset for Software Factory. Review and adjust paths and commands with /factory setup.",
+  "baseBranch": "origin/main",
+  "protectedBranches": ["main", "master"],
+  "runsFolder": ".factory/runs",
+  "models": {
+    "lead": "opus",
+    "builder": "sonnet",
+    "builderForHighRisk": "opus",
+    "checker": "opus",
+    "walker": "sonnet"
+  },
+  "limits": {
+    "packagesPerWave": 20,
+    "checkOneLowPackageIn": 5,
+    "heavyJobsAtOnce": 2
+  },
+  "secrets": ["*.pem", "*.key", "*.jks", "*.p12", "secrets/**"],
+  "levels": {
+    "high": ["src/main/resources/db/migration", "src/main/java/**/auth", "src/main/java/**/payments", "src/main/java/**/security", ".github/workflows"],
+    "highTests": ["src/test/java/**/auth", "src/test/java/**/payments"],
+    "holdout": ["src/holdoutTest"],
+    "low": ["docs", "README.md"],
+    "neverLow": ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle/libs.versions.toml"],
+    "newTests": [":(glob)src/test/**/*Test.java"]
+  },
+  "checks": {
+    "package": [
+      { "name": "compile", "run": "./gradlew compileJava compileTestJava --no-daemon", "heavy": false, "parallel": true, "timeoutSeconds": 300 },
+      { "name": "checkstyle", "run": "./gradlew checkstyleMain --no-daemon", "heavy": false, "parallel": true, "timeoutSeconds": 180 }
+    ],
+    "afterEachMerge": [
+      { "name": "compile", "run": "./gradlew compileJava compileTestJava --no-daemon", "timeoutSeconds": 300 }
+    ],
+    "batch": [
+      { "name": "compile", "run": "./gradlew compileJava compileTestJava --no-daemon", "heavy": false, "parallel": true, "timeoutSeconds": 300 },
+      { "name": "checkstyle", "run": "./gradlew checkstyleMain --no-daemon", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "tests", "run": "./gradlew test --no-daemon", "requires": ["compile"], "mustPrint": "BUILD SUCCESSFUL", "timeoutSeconds": 900 }
+    ],
+    "gate": [
+      { "name": "compile", "run": "./gradlew compileJava compileTestJava --no-daemon", "heavy": false, "parallel": true, "timeoutSeconds": 300 },
+      { "name": "checkstyle", "run": "./gradlew checkstyleMain --no-daemon", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "tests", "run": "./gradlew test --no-daemon", "requires": ["compile"], "mustPrint": "BUILD SUCCESSFUL", "timeoutSeconds": 900 },
+      { "name": "build", "run": "./gradlew assemble --no-daemon", "requires": ["tests"], "mustPrint": "BUILD SUCCESSFUL", "timeoutSeconds": 600 }
+    ]
+  }
+}
