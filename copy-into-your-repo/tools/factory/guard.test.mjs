@@ -266,6 +266,7 @@ describe("Guard 4: Holdout Scenarios Guard", () => {
       "cat tests/holdout/secret.test.mjs",
       "ls tests/holdout",
       "node --test tests\\holdout\\secret.test.mjs",
+      `cat "${path.join(mainRepo, "tests", "holdout", "secret.test.mjs")}"`,
     ]) {
       const res = evaluate(
         { tool_name: "Bash", tool_input: { command }, cwd: builderWt },
@@ -274,6 +275,16 @@ describe("Guard 4: Holdout Scenarios Guard", () => {
       assert.equal(res.allow, false, `Builder Bash "${command}" on holdout must be blocked`);
       assert.match(res.reason, /holdout/i);
     }
+  });
+
+  test("blocks builder in worktree from reading holdout files via mainRepoRoot", () => {
+    const mainHoldoutFile = path.join(mainRepo, "tests", "holdout", "secret.test.mjs");
+    const res = evaluate(
+      { tool_name: "Read", tool_input: { file_path: mainHoldoutFile }, cwd: builderWt },
+      { env: { FACTORY_ROLE: "builder" } },
+    );
+    assert.equal(res.allow, false, "Builder Read of mainRepoRoot holdout file must be blocked");
+    assert.match(res.reason, /holdout/i);
   });
 
   test("allows builder on non-holdout tests and allows checker/lead on holdouts", () => {
@@ -399,8 +410,8 @@ describe("CLI end-to-end and .claude/settings.json", () => {
     const settings = JSON.parse(raw);
     const rules = settings?.hooks?.PreToolUse;
     assert.ok(Array.isArray(rules) && rules.length > 0, "hooks.PreToolUse must be a non-empty array");
-    const entry = rules.find((r) => r.matcher === "Read|Edit|Write|MultiEdit|Bash");
-    assert.ok(entry, "matcher must be Read|Edit|Write|MultiEdit|Bash");
+    const entry = rules.find((r) => r.matcher === "Read|Edit|Write|MultiEdit|NotebookEdit|Bash");
+    assert.ok(entry, "matcher must be Read|Edit|Write|MultiEdit|NotebookEdit|Bash");
     assert.ok(
       entry.hooks.some((h) => h.type === "command" && h.command === "node tools/factory/guard.mjs"),
       "hook must run node tools/factory/guard.mjs",

@@ -375,12 +375,14 @@ export function evaluate(event, options = {}) {
   }
 
   const worktreeNorm = worktreeRoot ? normalizePath(worktreeRoot, cwd, platform) : null;
+  const mainRepoNorm = mainRepoRoot ? normalizePath(mainRepoRoot, cwd, platform) : null;
   const builder = isBuilderRole(worktreeNorm, branch, config, env);
 
   // Extract file path for file-based tools
   const rawFilePath = toolInput.file_path || toolInput.notebook_path || toolInput.path || "";
   const targetNorm = FILE_TOOLS.has(toolName) && rawFilePath ? normalizePath(rawFilePath, cwd, platform) : null;
   const relPath = targetNorm && worktreeNorm ? relativeTo(targetNorm, worktreeNorm) : null;
+  const mainRelPath = targetNorm && mainRepoNorm ? relativeTo(targetNorm, mainRepoNorm) : null;
 
   // Guard 1: Worktree Boundary Guard
   if (WRITE_TOOLS.has(toolName) && targetNorm && worktreeNorm && !isInside(targetNorm, worktreeNorm)) {
@@ -408,14 +410,21 @@ export function evaluate(event, options = {}) {
     return { allow: false, reason: `builder cannot modify kit/governance file "${relPath}"` };
   }
 
-  // Guard 4: Holdout Scenarios Guard (file tools)
+  // Guard 4: Holdout Scenarios Guard (file tools — check both active worktree and main repo root)
   const holdouts = Array.isArray(config?.levels?.holdout) ? config.levels.holdout : [];
-  if (builder && holdouts.length > 0 && FILE_TOOLS.has(toolName) && relPath !== null) {
-    const relLower = relPath.toLowerCase();
+  if (builder && holdouts.length > 0 && FILE_TOOLS.has(toolName) && targetNorm) {
+    const candidates = [relPath, mainRelPath].filter((p) => p !== null).map((p) => p.toLowerCase());
     for (const h of holdouts) {
       const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
-      if (prefix && (relLower === prefix || relLower.startsWith(`${prefix}/`))) {
-        return { allow: false, reason: `builder cannot access holdout scenario path "${relPath}"` };
+      if (!prefix) continue;
+      if (candidates.some((c) => c === prefix || c.startsWith(`${prefix}/`))) {
+        return { allow: false, reason: `builder cannot access holdout scenario path "${rawFilePath}"` };
+      }
+      if (
+        (worktreeRoot && isInside(targetNorm, normalizePath(prefix, worktreeRoot, platform))) ||
+        (mainRepoRoot && isInside(targetNorm, normalizePath(prefix, mainRepoRoot, platform)))
+      ) {
+        return { allow: false, reason: `builder cannot access holdout scenario path "${rawFilePath}"` };
       }
     }
   }
