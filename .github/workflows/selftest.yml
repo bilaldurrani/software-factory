@@ -1,6 +1,7 @@
 name: selftest
 on:
   push:
+    branches: [main] # a pull request is tested by the line below; without this it ran twice
   pull_request:
 permissions:
   contents: read
