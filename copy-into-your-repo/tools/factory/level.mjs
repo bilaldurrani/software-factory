@@ -2,9 +2,10 @@
 //   node tools/factory/level.mjs <base> <tip>     prints low, medium or high, and the files that decided it
 //   node tools/factory/level.mjs --pick <N>       is low package number N one of those that get the full check?
 // The lists are in factory.config.json ("levels"), as git path patterns, and are read from <base>.
-//   high     any file here makes the whole package high
-//   low      low only when every file is here, or is a new test (levels.newTests)
-//   neverLow wins over low
+//   high      any file here makes the whole package high
+//   highTests any modified or deleted file here makes the whole package high (a new file follows normal rules)
+//   low       low only when every file is here, or is a new test (levels.newTests)
+//   neverLow  wins over low
 //   everything else is medium
 import { CONFIG, git, isEntry, loadConfig } from "./config.mjs";
 
@@ -27,15 +28,18 @@ function changed(cwd, base, tip, patterns, ...options) {
 export function levelOf(cwd, base, tip) {
   const { config, from } = loadConfig(cwd, base);
   const lists = config.levels || {};
-  for (const name of ["high", "low", "neverLow", "newTests"]) {
-    if (lists[name] && !Array.isArray(lists[name])) throw new Error(`levels.${name} in ${CONFIG} has to be a list: ["a/path"]`);
+  for (const name of ["high", "highTests", "low", "neverLow", "newTests"]) {
+    if (lists[name] !== undefined && !Array.isArray(lists[name])) throw new Error(`levels.${name} in ${CONFIG} has to be a list: ["a/path"]`);
   }
   const all = changed(cwd, base, tip);
   if (!all.length) throw new Error(`nothing changed between ${base} and ${tip}`);
   const names = (patterns, ...options) => new Set(changed(cwd, base, tip, patterns || [], ...options).map((c) => c.file));
 
-  const high = [...names(lists.high, ANY_CASE)];
-  if (high.length) return { level: "high", because: high, from };
+  const high = new Set([
+    ...names(lists.high, ANY_CASE),
+    ...changed(cwd, base, tip, lists.highTests || [], ANY_CASE).filter((c) => !c.added).map((c) => c.file),
+  ]);
+  if (high.size) return { level: "high", because: [...high], from };
 
   const low = names(lists.low), never = names([...(lists.neverLow || []), ...ALWAYS_CHECKED], ANY_CASE), tests = names(lists.newTests);
   // A submodule or a link is never low: what it brings in is not in the diff.
