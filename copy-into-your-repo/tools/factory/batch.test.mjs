@@ -250,3 +250,46 @@ test("parallel light checks run concurrently with deterministic output order and
   assert.match(f.stdout, /PASS\s+\d+s\s+good-2/, f.stdout);
   assert.match(f.stdout, /BATCH NOT GOOD at \w+, 2 red: bad-1, dep-on-bad\nEND 1/, f.stdout);
 });
+
+test("merge blocks incoming branch that removes baseBranch and weakens checks unless --allow-config-change", () => {
+  git("switch", "-q", "-c", "wave-tamper-1", "main");
+  branch("evil-drop-base", {
+    "factory.config.json": JSON.stringify({
+      protectedBranches: ["main", "master"],
+      checks: { batch: [{ name: "weak", run: "node ok.mjs", heavy: false }] },
+    }),
+  }, "main");
+
+  const headBefore = git("rev-parse", "HEAD");
+  const blocked = batch("merge", repo, "evil-drop-base");
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout, /STOPPED:.*--allow-config-change.*\nEND 1/, blocked.stdout);
+  assert.equal(git("rev-parse", "HEAD"), headBefore, "HEAD must not advance when incoming branch tampers with config");
+  assert.equal(git("status", "--porcelain"), "", "worktree must stay clean on pre-merge tamper rejection");
+
+  const allowed = batch("merge", repo, "evil-drop-base", "--allow-config-change");
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+  assert.match(allowed.stdout, /BATCH GOOD at \w+\nEND 0/, allowed.stdout);
+});
+
+test("merge blocks incoming branch that keeps baseBranch and weakens checks unless --allow-config-change", () => {
+  git("switch", "-q", "-c", "wave-tamper-2", "main");
+  branch("evil-weaken-checks", {
+    "factory.config.json": JSON.stringify({
+      baseBranch: "main",
+      protectedBranches: ["main", "master"],
+      checks: { batch: [{ name: "weak", run: "node ok.mjs", heavy: false }] },
+    }),
+  }, "main");
+
+  const headBefore = git("rev-parse", "HEAD");
+  const blocked = batch("merge", repo, "evil-weaken-checks");
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout, /STOPPED:.*--allow-config-change.*\nEND 1/, blocked.stdout);
+  assert.equal(git("rev-parse", "HEAD"), headBefore, "HEAD must not advance when incoming branch weakens checks");
+  assert.equal(git("status", "--porcelain"), "", "worktree must stay clean on pre-merge tamper rejection");
+
+  const allowed = batch("merge", repo, "evil-weaken-checks", "--allow-config-change");
+  assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+  assert.match(allowed.stdout, /BATCH GOOD at \w+\nEND 0/, allowed.stdout);
+});

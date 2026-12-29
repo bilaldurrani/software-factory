@@ -169,13 +169,23 @@ function canonical(v) {
   return v;
 }
 
+/** Checks that a candidate config keeps the same baseBranch and checks as baseConfig. */
+function assertConfigMatchesBase(candidate, baseConfig, baseBranch, label) {
+  if (label && candidate.baseBranch !== baseBranch) {
+    stop(`STOPPED: ${label} changes baseBranch in factory.config.json (was ${baseBranch}); pass --allow-config-change if intentional`);
+  }
+  if (JSON.stringify(canonical(candidate.checks || {})) !== JSON.stringify(canonical(baseConfig.checks || {}))) {
+    stop(`STOPPED: checks in factory.config.json${label ? ` (${label})` : ""} differ from ${baseBranch}; pass --allow-config-change if intentional`);
+  }
+}
+
 function verifyChecksUnchanged(config) {
-  if (!config.baseBranch || allowConfigChange) return;
+  if (!config.baseBranch || allowConfigChange) return null;
   let baseText;
   try {
     baseText = git(wt, "show", `${config.baseBranch}:factory.config.json`);
   } catch {
-    return; // baseBranch ref does not exist or has no factory.config.json
+    return null; // baseBranch ref does not exist or has no factory.config.json
   }
   let baseConfig;
   try {
@@ -183,9 +193,41 @@ function verifyChecksUnchanged(config) {
   } catch (e) {
     stop(`STOPPED: factory.config.json in ${config.baseBranch} is not valid JSON: ${e.message}`);
   }
-  if (JSON.stringify(canonical(config.checks || {})) !== JSON.stringify(canonical(baseConfig.checks || {}))) {
-    stop(`STOPPED: checks in factory.config.json differ from ${config.baseBranch}; pass --allow-config-change if intentional`);
+  assertConfigMatchesBase(config, baseConfig, config.baseBranch, "");
+  return baseConfig;
+}
+
+function verifyBranchConfig(branch, baseConfig, baseBranch) {
+  try {
+    git(wt, "rev-parse", "--verify", "--quiet", `${branch}^{commit}`);
+  } catch {
+    return; // unknown ref: let merge() report "could not merge <branch>"
   }
+  let text;
+  try {
+    text = git(wt, "show", `${branch}:factory.config.json`);
+  } catch {
+    stop(`STOPPED: branch ${branch} deletes factory.config.json; pass --allow-config-change if intentional`);
+  }
+  let branchConfig;
+  try {
+    branchConfig = JSON.parse(text.trim());
+  } catch (e) {
+    stop(`STOPPED: factory.config.json in ${branch} is not valid JSON: ${e.message}`);
+  }
+  assertConfigMatchesBase(branchConfig, baseConfig, baseBranch, `branch ${branch}`);
+}
+
+function verifyWorkingConfig(baseConfig, baseBranch, branch) {
+  const file = path.join(wt, "factory.config.json");
+  if (!fs.existsSync(file)) stop(`STOPPED: merging ${branch} deleted factory.config.json; pass --allow-config-change if intentional`);
+  let mergedConfig;
+  try {
+    mergedConfig = JSON.parse(fs.readFileSync(file, "utf8").trim());
+  } catch (e) {
+    stop(`STOPPED: factory.config.json after merging ${branch} is not valid JSON: ${e.message}`);
+  }
+  assertConfigMatchesBase(mergedConfig, baseConfig, baseBranch, `after merging ${branch}`);
 }
 
 function merge(branch, into) {
@@ -209,7 +251,7 @@ if (!fs.existsSync(wt)) stop(`no folder ${wt}`);
 // The empty folder of a removed worktree lies inside the main checkout, and git would work on that one.
 if (git(wt, "rev-parse", "--show-prefix")) stop(`${wt} is not the top folder of a worktree`);
 const { config } = loadConfig(wt, "HEAD");
-verifyChecksUnchanged(config);
+const baseConfig = verifyChecksUnchanged(config);
 const checks = config.checks || {};
 const wanted = checks[mode === "gate" ? "gate" : "batch"] || [];
 if (!wanted.length) stop(`factory.config.json names no "${mode === "gate" ? "gate" : "batch"}" checks: nothing was checked`);
@@ -231,12 +273,14 @@ if (mode === "merge") {
   if (!into) stop("no branch is checked out there");
   // Any case: on a Mac or Windows disk "git switch MAIN" is main.
   if ((config.protectedBranches || ["main", "master"]).some((b) => b.toLowerCase() === into.toLowerCase())) stop(`will not merge into ${into}: use an integration branch`);
+  if (baseConfig) for (const b of branches) verifyBranchConfig(b, baseConfig, config.baseBranch);
   for (const b of branches) {
     const commit = merge(b, into);
     if (typeof commit === "string") {
       console.log(`${b}: ${commit}`);
       continue;
     }
+    if (baseConfig) verifyWorkingConfig(baseConfig, config.baseBranch, b);
     const red = await all(checks.afterEachMerge || []);
     if (red.length) stop(`RED after ${b}: ${red.join(", ")}. The merge is left open.`);
     commit();
