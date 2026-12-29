@@ -39,14 +39,24 @@ Make `<runsFolder>/<date>-<run>/` in the folder your chat runs in: the main chec
 
 | File | Holds |
 |---|---|
-| `RESUME.md` | the `Lead:` line first, then how to pick the run up (`resume-template.md`) |
+| `state.json`, `events.jsonl` | structured run state and append-only event log, written by `state.mjs` |
+| `RESUME.md` | the `Lead:` line first, then how to pick the run up (`state.mjs snapshot` generates it from `state.json` and git) |
 | `LOG.md` | every launch, hand-back, verdict, merge, gate, go and production step, with the time |
 | `DECISIONS.md` | numbered questions for the owner, each with your recommendation |
 | `LESSONS.md` | every mistake: what happened, what it cost, what we do now. The same one twice: make it an automatic check, as a package of its own |
 | `FRICTION.md` | the "What slowed me down" sections, ordered by time lost. Fix the top ones before the next wave |
 | `briefs/`, `handbacks/` | one file per agent |
 
-**Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Your session id is in `CLAUDE_CODE_SESSION_ID`. Look for another lead before you write yours (`claude agents --json --all --cwd <project>`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end write `Lead: none since <time>`.
+Track run state with `tools/factory/state.mjs`:
+- `init <runDir> --run <name> --lead <lead> --session <id> --go "<text>"` starts the run folder.
+- `package <runDir> <pkg> --status <planned|building|checking|merged|sent-back|dropped> ...` records package transitions, rounds, and planted-fault counts.
+- `lead <runDir> --lead <lead|none> [--session <id>]` sets or releases the active lead.
+- `snapshot <runDir> [--repo <cwd>]` writes `RESUME.md` from `state.json` and live git state.
+- `summary <runDir>` prints a one-screen status summary.
+
+**Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Your session id is in `CLAUDE_CODE_SESSION_ID`. Look for another lead before you write yours (`claude agents --json --all --cwd <project>`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end release it with `state.mjs lead <runDir> --lead none`.
+
+**The guard is off by default.** `tools/factory/guard.mjs` is an experimental hook, and nothing here relies on it: the rules in the briefs hold with or without it. If the project's `.claude/settings.json` names it and it stops a builder from writing in its own worktree, say so to the owner; do not work around it.
 
 **Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the chat and its worktree have the name, and the run folder ends in it.
 
@@ -74,9 +84,9 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 |---|---|---|
 | Low | Only listed paths, or new tests | Automatic; one in five gets the full check |
 | Medium | Everything not listed | Automatic and a full check; a walk when a screen changed |
-| High | Money, access, sign-in, migrations, deleting data, your list | The same, with planted faults |
+| High | Money, access, sign-in, migrations, deleting data, `levels.high`, or any modified/deleted file in `levels.highTests` | The same, with planted faults |
 
-A changed or deleted test, the gate's own tools and the files agents obey are never low. A change to the gate or the rules is a package of its own.
+A changed or deleted test, the gate's own tools and the files agents obey are never low. Modifying or deleting a test listed in `levels.highTests` makes the package high (adding a new test file follows normal rules). `levels.holdout` lists scenarios meant for checkers only. Only the experimental guard reads that list, so do not count on builders not having seen them. A change to the gate or the rules is a package of its own.
 
 **One in five:** number low packages in the order they come back, before reading them. `node tools/factory/level.mjs --pick <N>` says which get the full check. Do not tell the builder.
 
@@ -116,8 +126,8 @@ Away starts when they say so and ends with their next message.
 - When they are back, one short summary: decided for them, parked, shipped.
 
 ## 9. Pause and resume
-**Pause:** every agent commits, writes "done / left / not run" and stops. Write `RESUME.md` with `Lead: none since <time>`. Start nothing.
-**Resume:** read `RESUME.md`, the end of `LOG.md` and `git worktree list`. Where a note and git disagree, git is right. No other lead may be running. Put your name on the `Lead:` line and continue in the written order.
+**Pause:** every agent commits, writes "done / left / not run" and stops. Release the lead and write `RESUME.md` with `node tools/factory/state.mjs lead <runDir> --lead none` followed by `node tools/factory/state.mjs snapshot <runDir> --repo <project>`. Start nothing.
+**Resume:** read `RESUME.md`, the end of `LOG.md` and `git worktree list` (or run `node tools/factory/state.mjs summary <runDir>`). Where a note and git disagree, git is right. No other lead may be running. Claim the lead with `state.mjs lead` and continue in the written order.
 
 ## Never
 - Weaken or delete a test, or raise a limit, to get green. Retry until green.

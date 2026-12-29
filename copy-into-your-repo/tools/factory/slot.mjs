@@ -69,39 +69,70 @@ export function processStart(pid, platform = process.platform, spawned = spawnSy
       return e.code === "ENOENT" ? "" : null;
     }
   }
-  const [cmd, args] = platform === "win32"
-    ? ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `$p = Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue; if (!$p) { 'none' } elseif ($p.StartTime) { $p.StartTime.ToFileTimeUtc() }`]]
-    : ["ps", ["-o", "lstart=", "-p", String(Number(pid))]];
+  if (platform === "win32") return processStarts([pid], platform, spawned).get(Number(pid)) ?? null;
   // ps writes the time in the language and time zone of whoever asks: the same for everyone, or a live holder looks like another process.
   const env = { ...process.env, LC_ALL: "C", TZ: "UTC0" };
-  const r = spawned(cmd, args, { encoding: "utf8", timeout: 20_000, windowsHide: true, env });
+  const r = spawned("ps", ["-o", "lstart=", "-p", String(Number(pid))], { encoding: "utf8", timeout: 20_000, windowsHide: true, env });
   if (r.error || r.status !== 0) return null;
   const out = r.stdout.trim();
   if (!out) return null;
   return out === "none" ? "" : out;
 }
 
-/** Whether the process an entry names is still the one that wrote it. When the start time cannot be read, a live id counts. */
-function holds(entry, alive, startOf) {
-  if (!alive(entry.pid)) return false;
-  if (!entry.born) return true;
-  const born = startOf(entry.pid);
-  return born === null || born === entry.born;
+/**
+ * Start times for a batch of process ids, keyed by numeric pid. On Windows every id is asked in one powershell call so polling does not
+ * spawn a shell per slot file. Same failure rules as processStart: "" only when absent, null on any read or query error.
+ */
+export function processStarts(pids, platform = process.platform, spawned = spawnSync) {
+  const ids = [...new Set(pids.map(Number).filter((n) => Number.isInteger(n) && n >= 0))];
+  const out = new Map(ids.map((id) => [id, null]));
+  if (!ids.length) return out;
+  if (platform !== "win32") {
+    for (const id of ids) out.set(id, processStart(id, platform, spawned));
+    return out;
+  }
+  const script = `foreach ($id in @(${ids.join(",")})) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if (!$p) { "$id=none" } else { try { if ($p.StartTime) { "$id=$($p.StartTime.ToFileTimeUtc())" } } catch {} } }`;
+  const r = spawned("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", timeout: 20_000, windowsHide: true });
+  if (r.error || r.status !== 0) return out;
+  for (const line of (r.stdout || "").split(/\r?\n/)) {
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const id = Number(line.slice(0, eq).trim());
+    if (!out.has(id)) continue;
+    const val = line.slice(eq + 1).trim();
+    if (!val) out.set(id, null);
+    else out.set(id, val === "none" ? "" : val);
+  }
+  return out;
 }
 
 /** The live entries, in the order they came. Removes those whose process is gone: each name is used once, so nobody else's is ever removed. */
 function entries(dir, own, alive, startOf, bootedAt) {
-  const live = [];
+  const parsed = [];
   for (const name of fs.readdirSync(dir).sort()) {
     const file = path.join(dir, name);
-    let entry;
     try {
-      entry = JSON.parse(fs.readFileSync(file, "utf8"));
+      parsed.push({ name, file, entry: JSON.parse(fs.readFileSync(file, "utf8")) });
     } catch {
       continue; // being written this moment, or just released
     }
-    // A process id from before the machine started belongs to another program now.
-    if (name !== own && (entry.started < bootedAt || !holds(entry, alive, startOf))) fs.rmSync(file, { force: true });
+  }
+  // A process id from before the machine started belongs to another program now.
+  const checked = parsed.map((item) => {
+    if (item.name === own) return { ...item, check: false };
+    if (item.entry.started < bootedAt || !alive(item.entry.pid)) return { ...item, dead: true };
+    return { ...item, check: Boolean(item.entry.born) };
+  });
+  let lookup = startOf;
+  if (startOf === processStart && process.platform === "win32") {
+    const pids = checked.filter((c) => c.check).map((c) => c.entry.pid);
+    const starts = pids.length ? processStarts(pids) : new Map();
+    lookup = (pid) => starts.get(Number(pid)) ?? null;
+  }
+  const live = [];
+  for (const { name, file, entry, dead, check } of checked) {
+    const born = check ? lookup(entry.pid) : null;
+    if (dead || (check && born !== null && born !== entry.born)) fs.rmSync(file, { force: true });
     else live.push({ ...entry, name });
   }
   return live;

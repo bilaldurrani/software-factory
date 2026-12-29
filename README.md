@@ -4,10 +4,10 @@
 
 **Many AI agents build. One leads. Another one checks. You say go, and are asked again only for what is risky.**
 
-A kit for [Claude Code](https://code.claude.com/docs): eleven skills, three rule files, four small scripts, two files with your project's facts.<br>
-Any language. No dependencies beyond git and Node 20.
+A tool-agnostic core (`tools/factory/`) that works with any coding agent (Claude Code, Cursor, Codex, Antigravity), plus a turnkey Claude Code adapter (`.claude/` skills and rules).<br>
+Any language. No dependencies beyond git and Node 20. MIT licensed.
 
-[The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [Who does what](#who-does-what) · [No spec?](docs/NO-SPEC.md) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
+[The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [The scripts](#the-scripts) · [Real run receipts](docs/EXAMPLE-RUN.md) · [No spec?](docs/NO-SPEC.md) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
 
 </div>
 
@@ -51,14 +51,22 @@ flowchart LR
 
 ## Quick start
 
+Works identically on Windows PowerShell, macOS, and Linux:
+
 ```bash
 git clone https://github.com/bilaldurrani/software-factory
-cp -Rn software-factory/copy-into-your-repo/. your-project/
+node software-factory/install.mjs your-project --preset typescript-node
 ```
 
-On Windows run this in Git Bash. PowerShell's own `cp` puts the folder in the wrong place.
+Available presets: `typescript-node`, `python`, `go`, `java-gradle` (stored in `presets/`). Omit `--preset` to copy the default `factory.config.json`.
 
-It adds `FACTORY.md`, `factory.config.json`, `tools/factory/`, and skills and rules under `.claude/`. `-n` leaves a file alone when your project already has one with that name; compare those by hand.
+The installer copies `FACTORY.md`, `factory.config.json`, `tools/factory/`, and `.claude/` (skills and rules). It never touches your `.claude/settings.json`. On a first install it never overwrites existing files.
+
+To pull later kit updates without touching your project's `FACTORY.md` or `factory.config.json`:
+
+```bash
+node software-factory/install.mjs your-project --upgrade
+```
 
 Then, in Claude Code, inside your project:
 
@@ -67,6 +75,8 @@ Then, in Claude Code, inside your project:
 | 1 | `/factory setup` | It reads your repository, fills in the two project files and asks only what it cannot find out |
 | 2 | `/factory` | It looks at your open work, suggests how to run it and asks **"Go?"** It starts nothing by itself |
 | 3 | `go` | Make the first run small: three packages, one of them high risk |
+
+Using Cursor, Codex, Antigravity, or another coding agent? The core scripts in `tools/factory/` (`level.mjs`, `batch.mjs`, `slot.mjs`, `state.mjs`, `wt.mjs`, `config.mjs`) are plain Node 20 CLIs with no Claude Code dependency.
 
 ## No spec? Find it in rounds
 
@@ -89,15 +99,24 @@ Each persona answers alone, and the judge weighs reasons instead of counting vot
 
 ## The skills
 
+Start with the four core skills. Reach for the other seven when the situation calls for them.
+
+### Core (4)
+
 | Skill | Use it for |
 |---|---|
 | 🏭 [`/factory`](copy-into-your-repo/.claude/skills/factory/SKILL.md) | Many tasks that can be built apart. Also hands a long run to a fresh lead |
-| 🗺️ [`/factory-define`](copy-into-your-repo/.claude/skills/factory-define/SKILL.md) | No spec yet: find the flow, the words, the model and the first version |
-| 🧭 [`/factory-plan`](copy-into-your-repo/.claude/skills/factory-plan/SKILL.md) | From an idea to a checklist agents can build, or to a spike when nobody knows if it works. |
-| 🔨 [`/factory-next-task`](copy-into-your-repo/.claude/skills/factory-next-task/SKILL.md) | One or two tasks, in one chat |
-| 🧪 [`/factory-tests`](copy-into-your-repo/.claude/skills/factory-tests/SKILL.md) | Tests that fail when the feature breaks |
+| 🧭 [`/factory-plan`](copy-into-your-repo/.claude/skills/factory-plan/SKILL.md) | From an idea to a checklist agents can build, or to a spike when nobody knows if it works |
 | ✅ [`/factory-branch-check`](copy-into-your-repo/.claude/skills/factory-branch-check/SKILL.md) | "Is this branch ready?" |
 | 🚶 [`/factory-walk`](copy-into-your-repo/.claude/skills/factory-walk/SKILL.md) | Use the product as each kind of user |
+
+### Optional (7)
+
+| Skill | Use it for |
+|---|---|
+| 🗺️ [`/factory-define`](copy-into-your-repo/.claude/skills/factory-define/SKILL.md) | No spec yet: find the flow, the words, the model and the first version |
+| 🔨 [`/factory-next-task`](copy-into-your-repo/.claude/skills/factory-next-task/SKILL.md) | One or two tasks, in one chat |
+| 🧪 [`/factory-tests`](copy-into-your-repo/.claude/skills/factory-tests/SKILL.md) | Tests that fail when the feature breaks |
 | 🔍 [`/factory-full-review`](copy-into-your-repo/.claude/skills/factory-full-review/SKILL.md) | The whole codebase: many readers, one agent that tries to disprove them |
 | 🐛 [`/factory-bug-watch`](copy-into-your-repo/.claude/skills/factory-bug-watch/SKILL.md) | From a bug report to a confirmed fix |
 | 📌 [`/factory-park`](copy-into-your-repo/.claude/skills/factory-park/SKILL.md) | "Good idea, not now", with a date to look again |
@@ -127,13 +146,13 @@ Rules alone are advice, so two things hold them: the checker reads every diff fo
 
 ## Long runs
 
-A long chat forgets. So after each wave a fresh lead takes over, and has to prove itself first.
+A long chat forgets. So after each wave `state.mjs snapshot` writes `RESUME.md` from `state.json` and git, and a fresh lead takes over and proves itself on one small package first.
 
 ```mermaid
 flowchart LR
-  A[Lead 1<br/>finishes a wave] --> B[Writes a note<br/>a stranger can follow]
-  B --> C[Lead 2 starts<br/>and reads back]
-  C --> D[One line changes:<br/>who may merge]
+  A[Lead 1<br/>finishes a wave] --> B[state.mjs snapshot<br/>writes RESUME.md]
+  B --> C[Lead 2 starts<br/>and checks git]
+  C --> D[Lead lock changes<br/>in state.mjs]
   D --> E{Trial package}
   E -->|works| F[Lead 2 goes on]
   E -->|fails| A
@@ -158,14 +177,32 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 
 | Script | What it does |
 |---|---|
-| [`level.mjs`](copy-into-your-repo/tools/factory/level.mjs) | Works out low, medium or high from the changed files. Reads its lists from the base commit, so a branch cannot lower its own level |
-| [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch and stops at a conflict. Then runs every check to the end and lists all faults at once. Never pushes |
+| [`level.mjs`](copy-into-your-repo/tools/factory/level.mjs) | Works out low, medium or high from the changed files (`high`, `highTests`, `low`, `neverLow`, `newTests`). Reads its lists from the base commit, so a branch cannot lower its own level |
+| [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch and stops at a conflict. Runs every check to the end with timeouts, dependencies (`requires`), parallel non-heavy steps, and tamper detection on `factory.config.json`. Never pushes |
 | [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine that shares its temp folder |
-| [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` |
+| [`guard.mjs`](copy-into-your-repo/tools/factory/guard.mjs) | **Experimental, off by default.** A Claude Code hook that stops an agent before a forbidden action. [How to try it](#the-guard-experimental) |
+| [`state.mjs`](copy-into-your-repo/tools/factory/state.mjs) | Tracks structured run state (`state.json`, `events.jsonl`) and generates deterministic `RESUME.md` handover snapshots from state and git |
+| [`wt.mjs`](copy-into-your-repo/tools/factory/wt.mjs) | Creates `--no-track` package worktrees, lists clean/dirty status, and safely removes only clean, merged worktrees and branches |
+| [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` from a commit or working folder |
 
 ```bash
-node --test tools/factory/selftest.mjs    # try them on a throwaway repository
+node --test install.test.mjs
+node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/tools/factory/batch.test.mjs copy-into-your-repo/tools/factory/level-slot.test.mjs copy-into-your-repo/tools/factory/guard.test.mjs copy-into-your-repo/tools/factory/state.test.mjs copy-into-your-repo/tools/factory/wt.test.mjs
 ```
+
+## The guard (experimental)
+
+`guard.mjs` can stop an agent before it reads a secret file, pushes, or merges while another chat leads. It is **off** until you switch it on, because it does not yet fit how this kit starts builders:
+
+- **After a handover it can stop builders from writing their own code.** It judges an agent by the folder of the chat that started it, not by the builder's own worktree.
+- **Under the first lead it holds builders back only in part,** for the same reason.
+- **It is a safety net, not a lock.** Some ways of reading a secret file get past it.
+
+To try it, copy the `hooks` part of [`guard-settings.example.json`](copy-into-your-repo/tools/factory/guard-settings.example.json) into your project's `.claude/settings.json`. To switch it off, take it out again.
+
+## Real run receipts
+
+We used this kit to build its own v2 upgrade: 4 parallel packages in isolated worktrees, 15/15 planted faults caught, 3 real bugs caught by independent checkers before merge even though every builder's own test suite was green, and 71/71 tests green after a zero-conflict merge. [Read the Wave 1 receipts](docs/EXAMPLE-RUN.md).
 
 ## Not all of it at once
 
@@ -175,5 +212,9 @@ If you take only three things:
 2. **Every check runs to the end, on the merged result.** `batch.mjs`
 3. **The files decide how hard the check is.** `level.mjs`
 
+## License
+
+[MIT](LICENSE) — Copyright (c) 2026 Bilal Durrani.
+
 > [!NOTE]
-> The method comes from daily work on a real product. This generic version of it is new: its scripts are tested, and the skills in this wording have not yet run a whole project. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points. It starts careful: a push of your main branch is asked every time until you change that in `FACTORY.md`.
+> The method comes from daily work on a real product, and Wave 1 dogfooded the core scripts on this repo itself. The generic skills in this wording have not yet run a whole product project end-to-end. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.

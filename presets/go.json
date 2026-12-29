@@ -1,0 +1,47 @@
+{
+  "about": "Go preset for Software Factory (go vet, go test, go build). Review and adjust paths and commands with /factory setup.",
+  "baseBranch": "origin/main",
+  "protectedBranches": ["main", "master"],
+  "runsFolder": ".factory/runs",
+  "models": {
+    "lead": "opus",
+    "builder": "sonnet",
+    "builderForHighRisk": "opus",
+    "checker": "opus",
+    "walker": "sonnet"
+  },
+  "limits": {
+    "packagesPerWave": 20,
+    "checkOneLowPackageIn": 5,
+    "heavyJobsAtOnce": 3
+  },
+  "secrets": ["*.pem", "*.key", "secrets/**"],
+  "levels": {
+    "high": ["migrations", "internal/auth", "internal/payments", "internal/rbac", ".github/workflows"],
+    "highTests": ["internal/auth/*_test.go", "internal/payments/*_test.go"],
+    "holdout": ["tests/holdout"],
+    "low": ["docs", "README.md"],
+    "neverLow": ["go.mod", "go.sum"],
+    "newTests": [":(glob)**/*_test.go"]
+  },
+  "checks": {
+    "package": [
+      { "name": "vet", "run": "go vet ./...", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "lint", "run": "golangci-lint run", "heavy": false, "parallel": true, "timeoutSeconds": 240 }
+    ],
+    "afterEachMerge": [
+      { "name": "vet", "run": "go vet ./...", "timeoutSeconds": 180 }
+    ],
+    "batch": [
+      { "name": "vet", "run": "go vet ./...", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "lint", "run": "golangci-lint run", "heavy": false, "parallel": true, "timeoutSeconds": 240 },
+      { "name": "tests", "run": "go test -race ./...", "requires": ["vet"], "mustPrint": "ok", "timeoutSeconds": 600 }
+    ],
+    "gate": [
+      { "name": "vet", "run": "go vet ./...", "heavy": false, "parallel": true, "timeoutSeconds": 180 },
+      { "name": "lint", "run": "golangci-lint run", "heavy": false, "parallel": true, "timeoutSeconds": 240 },
+      { "name": "tests", "run": "go test -race ./...", "requires": ["vet"], "mustPrint": "ok", "timeoutSeconds": 600 },
+      { "name": "build", "run": "go build ./...", "requires": ["vet"], "timeoutSeconds": 300 }
+    ]
+  }
+}
