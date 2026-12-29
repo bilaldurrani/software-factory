@@ -182,11 +182,12 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 | [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine that shares its temp folder |
 | [`guard.mjs`](copy-into-your-repo/tools/factory/guard.mjs) | Claude Code `PreToolUse` hook (`.claude/settings.json`) enforcing worktree, secrets, builder governance, holdout test, and lead-lock boundaries |
 | [`state.mjs`](copy-into-your-repo/tools/factory/state.mjs) | Tracks structured run state (`state.json`, `events.jsonl`) and generates deterministic `RESUME.md` handover snapshots from state and git |
+| [`wt.mjs`](copy-into-your-repo/tools/factory/wt.mjs) | Creates `--no-track` package worktrees, lists clean/dirty status, and safely removes only clean, merged worktrees and branches |
 | [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` from a commit or working folder |
 
 ```bash
 node --test install.test.mjs
-node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/tools/factory/batch.test.mjs copy-into-your-repo/tools/factory/level-slot.test.mjs copy-into-your-repo/tools/factory/guard.test.mjs copy-into-your-repo/tools/factory/state.test.mjs
+node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/tools/factory/batch.test.mjs copy-into-your-repo/tools/factory/level-slot.test.mjs copy-into-your-repo/tools/factory/guard.test.mjs copy-into-your-repo/tools/factory/state.test.mjs copy-into-your-repo/tools/factory/wt.test.mjs
 ```
 
 ## Real run receipts

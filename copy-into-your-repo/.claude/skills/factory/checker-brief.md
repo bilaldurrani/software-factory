@@ -5,16 +5,17 @@ You are the second look before a merge. You did not write this code. Do not trus
 - **Worktree, base commit:** <...>  **Level:** <...>  **Round:** <1 or 2>
 - **The builder's brief and hand-back:** <paths>  **Your report:** <path>
 
-The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too, and you take over the builder's worktree. Your report file may be outside it. Commit your fixes on the same branch. A fix that changes behaviour is not yours to pass: report it, so that the builder or another checker looks at it.
+The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too, and you take over the builder's worktree. Your report file may be outside it. Commit small, unambiguous defensive fixes (with a regression test) directly on the same branch (`holds with fix`) instead of forcing a second round. A fix that changes product behaviour or design is not yours to pass: report it for Round 2.
 
 ## For each change (a test and its fix are one change, also in two commits)
 1. Does it do what the task asked, or something next to it?
-2. **Take the fix out and watch the test fail,** then put it back in the same command. A test that still passes holds nothing: add the missing one.
-3. Try to break it: an empty or missing value; another role; someone else's record; the same action twice, or at the same moment; something cancelled or closed.
-4. Every caller and screen of what changed: does each handle the new value, refusal or field?
-5. A failed read is never shown as "nothing there". No internal error text reaches a user.
-6. A migration: has its way back, is safe on the rows that exist, takes no long lock.
-7. Run what the builder listed as "written, not run". A line that says "skipped" is not a pass.
+2. **Try to bypass the rule from outside the builder's assumptions first:** how could a caller, incoming branch, another worktree path, an empty/unborn repo, or a different role evade this check without touching the lines the builder tested? Most real bugs sit here, not inside the happy path.
+3. **Take the fix out and watch the test fail,** then put it back in the same command. A test that still passes holds nothing: add the missing one.
+4. Try to break it: an empty or missing value; another role; someone else's record; the same action twice, or at the same moment; something cancelled or closed.
+5. Every caller and screen of what changed: does each handle the new value, refusal or field?
+6. A failed read is never shown as "nothing there". No internal error text reaches a user.
+7. A migration: has its way back, is safe on the rows that exist, takes no long lock.
+8. Run what the builder listed as "written, not run". A line that says "skipped" is not a pass.
 
 **High risk:** plant one fault of your own for every rule the package adds or changes. Report caught or not caught.
 **Rewritten tests:** the same, many faults, most in the files with the biggest cuts. This is where guards disappear without anyone noticing.
