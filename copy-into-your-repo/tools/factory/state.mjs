@@ -248,7 +248,13 @@ function parseWorktrees(porcelain) {
 
 function inspectGit(repo) {
   const branch = git(repo, "branch", "--show-current") || "(detached)";
-  const head = git(repo, "rev-parse", "--short", "HEAD");
+  let head = "(unborn)";
+  let unborn = false;
+  try {
+    head = git(repo, "rev-parse", "--short", "HEAD");
+  } catch {
+    unborn = true;
+  }
   const worktrees = parseWorktrees(git(repo, "worktree", "list", "--porcelain"));
   const localBranches = new Set(
     git(repo, "branch", "--format=%(refname:short)")
@@ -256,12 +262,14 @@ function inspectGit(repo) {
       .map((s) => s.trim())
       .filter(Boolean)
   );
-  const mergedBranches = new Set(
-    git(repo, "branch", "--merged", "HEAD", "--format=%(refname:short)")
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-  );
+  const mergedBranches = unborn
+    ? new Set()
+    : new Set(
+        git(repo, "branch", "--merged", "HEAD", "--format=%(refname:short)")
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
   return { branch, head, worktrees, localBranches, mergedBranches };
 }
 
@@ -332,7 +340,8 @@ export function snapshot(runDir, { repo, now } = {}) {
     lines.push("- Active worktrees:");
     for (const wt of gitInfo.worktrees) {
       const ref = wt.branch ? `\`${wt.branch}\`` : wt.detached ? "(detached)" : "(bare)";
-      lines.push(`  - ${wt.path} — ${ref} @ \`${wt.head.slice(0, 7)}\``);
+      const wtHead = wt.head && !/^0+$/.test(wt.head) ? wt.head.slice(0, 7) : "(unborn)";
+      lines.push(`  - ${wt.path} — ${ref} @ \`${wtHead}\``);
     }
   } else {
     lines.push("_Not inspected (run snapshot with --repo <path>)._");

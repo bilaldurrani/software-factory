@@ -267,6 +267,29 @@ test("snapshot generates deterministic RESUME.md, inspects live git worktrees, a
   assert.ok(first.discrepancies.some((d) => d.includes("stray-branch") && d.includes("not tracked")));
 });
 
+test("snapshot handles a freshly initialized git repo with unborn HEAD (0 commits)", () => {
+  const emptyRepo = path.join(root, "repo-unborn");
+  fs.mkdirSync(emptyRepo, { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: emptyRepo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+  const runDir = makeRunDir("run-unborn");
+  initRun(runDir, {
+    run: "wave-unborn",
+    lead: "alice",
+    session: "s-0",
+    go: "Bootstrap empty repo",
+    base: "main",
+    now: () => "2026-01-10T10:00:00.000Z",
+  });
+
+  const res = snapshot(runDir, { repo: emptyRepo, now: () => "2026-01-10T10:05:00.000Z" });
+  assert.equal(res.git.branch, "main");
+  assert.equal(res.git.head, "(unborn)");
+  assert.equal(res.git.mergedBranches.size, 0);
+  assert.deepEqual(res.discrepancies, []);
+  assert.match(res.markdown, /- HEAD: `\(unborn\)`/);
+});
+
 test("summary computes metrics across all statuses and averages merged durations", () => {
   const runDir = makeRunDir("run-summary");
   initRun(runDir, {
