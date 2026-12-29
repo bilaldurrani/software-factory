@@ -1,0 +1,516 @@
+// Deterministic Claude Code PreToolUse hook enforcing factory safety boundaries.
+// Protocol: reads JSON on stdin; exits 0 to allow, exits 2 with "BLOCKED: <reason>" on stderr to deny.
+import fs from "node:fs";
+import path from "node:path";
+import { git, isEntry, loadConfig } from "./config.mjs";
+
+const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const FILE_TOOLS = new Set(["Read", ...WRITE_TOOLS]);
+const ALLOWED_ENV_FILES = new Set([".env.example", ".env.sample", ".env.template"]);
+const SECRET_READ_CMDS = new Set([
+  "cat", "head", "tail", "less", "more", "type", "get-content", "gc",
+  "cp", "copy", "copy-item", "cpi", "mv", "move", "move-item",
+  "scp", "rsync", "grep", "rg", "awk", "sed", "base64", "xxd",
+  "od", "strings", "nl", "tac", "sort", "select-string", "curl", "wget",
+]);
+const GIT_FLAGS_WITH_VALUE = new Set([
+  "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env",
+]);
+const PUSH_FLAGS_WITH_VALUE = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Resolves a path (including symlinks in existing ancestor dirs) and normalizes slashes and Windows case. */
+function normalizePath(inputPath, cwd, platform = process.platform) {
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  let resolved = pathApi.resolve(cwd, inputPath);
+
+  if (platform === process.platform) {
+    resolved = realpathWithAncestors(resolved);
+  }
+
+  let out = resolved.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (platform === "win32") out = out.toLowerCase();
+  if (/^[a-z]:$/.test(out)) out += "/";
+  return out || "/";
+}
+
+function realpathWithAncestors(target) {
+  const tail = [];
+  let cur = target;
+  while (true) {
+    try {
+      const real = fs.realpathSync.native(cur);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return target;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+function isInside(targetNorm, rootNorm) {
+  if (!rootNorm) return false;
+  if (targetNorm === rootNorm) return true;
+  const prefix = rootNorm.endsWith("/") ? rootNorm : `${rootNorm}/`;
+  return targetNorm.startsWith(prefix);
+}
+
+function relativeTo(targetNorm, rootNorm) {
+  if (!rootNorm) return null;
+  if (targetNorm === rootNorm) return "";
+  const prefix = rootNorm.endsWith("/") ? rootNorm : `${rootNorm}/`;
+  return targetNorm.startsWith(prefix) ? targetNorm.slice(prefix.length) : null;
+}
+
+/** Matches a simple glob (*, **, ?) or directory prefix against a repo-relative path or basename. */
+function matchGlob(pattern, relPath, basename) {
+  const pat = String(pattern || "").replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
+  if (!pat) return false;
+  const rel = (relPath || "").replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase();
+  const base = (basename || "").toLowerCase();
+
+  const hasGlob = /[*?]/.test(pat);
+  if (!hasGlob) {
+    if (!pat.includes("/")) return base === pat || rel === pat || rel.startsWith(`${pat}/`);
+    return rel === pat || rel.startsWith(`${pat}/`);
+  }
+
+  const reStr = pat
+    .split("**")
+    .map((part) => part.split("*").map((s) => s.split("?").map(escapeRe).join("[^/]")).join("[^/]*"))
+    .join(".*");
+  const re = new RegExp(`^${reStr}$`, "i");
+  return pat.includes("/") ? re.test(rel) : re.test(base) || re.test(rel);
+}
+
+function isSecretFile(rawPath, relPath, config) {
+  const clean = String(rawPath || "").replaceAll("\\", "/").replace(/\/+$/, "");
+  const base = path.posix.basename(clean).toLowerCase();
+  if (!base) return false;
+  if (base === ".env") return true;
+  if (base.startsWith(".env.") && !ALLOWED_ENV_FILES.has(base)) return true;
+  if (base.endsWith(".pem") || base.endsWith(".key")) return true;
+
+  const extras = Array.isArray(config?.secrets) ? config.secrets : [];
+  for (const pat of extras) {
+    if (matchGlob(pat, relPath || clean, base)) return true;
+  }
+  return false;
+}
+
+/** Splits a shell command line into subcommands on unquoted ;, &&, ||, |, and newlines. */
+function splitCommands(cmd) {
+  const parts = [];
+  let cur = "";
+  let quote = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === "\n" || ch === "\r" || ch === ";") {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    if ((ch === "&" && cmd[i + 1] === "&") || (ch === "|" && cmd[i + 1] === "|")) {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = "";
+      i++;
+      continue;
+    }
+    if (ch === "|") {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+/** Tokenizes one subcommand preserving quotes boundaries without stripping Windows backslashes. */
+function tokenize(subcmd) {
+  const tokens = [];
+  let cur = "";
+  let quote = null;
+  for (let i = 0; i < subcmd.length; i++) {
+    const ch = subcmd[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (cur) {
+        tokens.push(cur);
+        cur = "";
+      }
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) tokens.push(cur);
+  return tokens;
+}
+
+/** Strips leading KEY=VAL env assignments from a token list. */
+function stripEnvPrefix(tokens) {
+  let i = 0;
+  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i++;
+  return tokens.slice(i);
+}
+
+function commandBase(token) {
+  return path.posix.basename(String(token || "").replaceAll("\\", "/")).replace(/\.exe$/i, "").toLowerCase();
+}
+
+/** Parses a git subcommand and its arguments, skipping global git flags. */
+function parseGitCommand(tokens) {
+  const list = stripEnvPrefix(tokens);
+  if (!list.length || commandBase(list[0]) !== "git") return null;
+  let i = 1;
+  while (i < list.length && list[i].startsWith("-")) {
+    const flag = list[i];
+    i++;
+    if (GIT_FLAGS_WITH_VALUE.has(flag) && i < list.length) i++;
+  }
+  if (i >= list.length) return null;
+  return { sub: list[i].toLowerCase(), args: list.slice(i + 1) };
+}
+
+function isGovernanceFile(relPath) {
+  if (!relPath) return false;
+  const rel = relPath.replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase();
+  if (rel === "tools/factory" || rel.startsWith("tools/factory/")) return true;
+  if (rel === "factory.config.json" || rel === "factory.md") return true;
+  if (rel === ".claude" || rel.startsWith(".claude/") || rel.includes("/.claude/")) return true;
+  if (rel === "claude.md" || rel.endsWith("/claude.md")) return true;
+  if (rel === "agents.md" || rel.endsWith("/agents.md")) return true;
+  return false;
+}
+
+function isIntegrationBranch(branch, config, env) {
+  if (!branch) return false;
+  if (env.FACTORY_INTEGRATION_BRANCH && branch === env.FACTORY_INTEGRATION_BRANCH) return true;
+  if (config?.integrationBranch && branch === config.integrationBranch) return true;
+  return branch === "integration" || /(?:^|\/)integration(?:\/|$)/i.test(branch);
+}
+
+function isBuilderRole(worktreeRootNorm, branch, config, env) {
+  const role = (env.FACTORY_ROLE || "").trim().toLowerCase();
+  if (role === "builder") return true;
+  if (role === "lead" || role === "checker") return false;
+  const inWorktrees = /(?:^|\/)\.claude\/worktrees(?:\/|$)/i.test(worktreeRootNorm || "");
+  return inWorktrees && !isIntegrationBranch(branch, config, env);
+}
+
+/** Extracts an active Lead session ID from RESUME.md or state.json in a run directory, or null if none. */
+function readLeadFromDir(dir) {
+  if (!dir || !fs.existsSync(dir)) return null;
+
+  const stateFile = path.join(dir, "state.json");
+  if (fs.existsSync(stateFile)) {
+    try {
+      const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      const id =
+        state?.leadSessionId ||
+        state?.lead?.sessionId ||
+        state?.lead?.session_id ||
+        (typeof state?.lead === "string" && state.lead.toLowerCase() !== "none" ? state.lead : null);
+      if (id && String(id).trim() && String(id).trim().toLowerCase() !== "none") {
+        return String(id).trim();
+      }
+    } catch {
+      // Ignore unreadable state.json.
+    }
+  }
+
+  const resumeFile = path.join(dir, "RESUME.md");
+  if (fs.existsSync(resumeFile)) {
+    try {
+      const text = fs.readFileSync(resumeFile, "utf8");
+      const m = text.match(/^Lead:\s*(.+)$/im);
+      if (m) {
+        const line = m[1].trim();
+        if (/^none\b/i.test(line)) return null;
+        const sess = line.match(/\(\s*session\s+([^\s)]+)\s*\)/i);
+        if (sess) return sess[1].trim();
+        const single = line.split(/\s+/)[0];
+        if (single && single.toLowerCase() !== "none") return single;
+      }
+    } catch {
+      // Ignore unreadable RESUME.md.
+    }
+  }
+
+  return null;
+}
+
+function findActiveLead(env, config, mainRepoRoot, worktreeRoot) {
+  if (env.FACTORY_RUN_DIR) {
+    const id = readLeadFromDir(env.FACTORY_RUN_DIR);
+    if (id) return id;
+    return null;
+  }
+
+  const runsFolder = config?.runsFolder || ".factory/runs";
+  const roots = [...new Set([mainRepoRoot, worktreeRoot].filter(Boolean))];
+  for (const root of roots) {
+    const base = path.resolve(root, runsFolder);
+    if (!fs.existsSync(base)) continue;
+    const direct = readLeadFromDir(base);
+    if (direct) return direct;
+    try {
+      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const found = readLeadFromDir(path.join(base, entry.name));
+        if (found) return found;
+      }
+    } catch {
+      // Ignore unreadable runsFolder.
+    }
+  }
+  return null;
+}
+
+function isProtectedPush(gitCmd, currentBranch, config) {
+  if (!gitCmd || gitCmd.sub !== "push") return false;
+  const protectedList = (Array.isArray(config?.protectedBranches) ? config.protectedBranches : ["main", "master"]).map(
+    (b) => b.toLowerCase(),
+  );
+  const positional = [];
+  for (let i = 0; i < gitCmd.args.length; i++) {
+    const arg = gitCmd.args[i];
+    if (arg === "--") {
+      positional.push(...gitCmd.args.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith("-")) {
+      if (PUSH_FLAGS_WITH_VALUE.has(arg)) i++;
+      continue;
+    }
+    positional.push(arg);
+  }
+
+  const refspecs = positional.slice(1);
+  if (refspecs.length === 0) {
+    return Boolean(currentBranch && protectedList.includes(currentBranch.toLowerCase()));
+  }
+  for (const spec of refspecs) {
+    const dest = (spec.includes(":") ? spec.split(":").at(-1) : spec).replace(/^\+/, "").replace(/^refs\/heads\//i, "");
+    if (dest && protectedList.includes(dest.toLowerCase())) return true;
+  }
+  return false;
+}
+
+function isBatchMerge(tokens) {
+  const list = stripEnvPrefix(tokens);
+  const batchIdx = list.findIndex((t) => /(?:^|[\\/])batch\.mjs$/i.test(t));
+  return batchIdx >= 0 && list[batchIdx + 1]?.toLowerCase() === "merge";
+}
+
+function detectGitContext(cwd, options, platform) {
+  let worktreeRoot = options.worktreeRoot;
+  let mainRepoRoot = options.mainRepoRoot;
+  let branch = options.branch;
+
+  if (worktreeRoot === undefined && platform === process.platform) {
+    try {
+      worktreeRoot = git(cwd, "rev-parse", "--show-toplevel");
+    } catch {
+      worktreeRoot = null;
+    }
+  }
+  if (mainRepoRoot === undefined && worktreeRoot && platform === process.platform) {
+    try {
+      const common = path.resolve(worktreeRoot, git(worktreeRoot, "rev-parse", "--git-common-dir"));
+      mainRepoRoot = path.basename(common).toLowerCase() === ".git" ? path.dirname(common) : worktreeRoot;
+    } catch {
+      mainRepoRoot = worktreeRoot;
+    }
+  }
+  if (branch === undefined && worktreeRoot && platform === process.platform) {
+    try {
+      branch = git(worktreeRoot, "rev-parse", "--abbrev-ref", "HEAD");
+    } catch {
+      branch = "";
+    }
+  }
+  return { worktreeRoot, mainRepoRoot: mainRepoRoot || worktreeRoot, branch: branch || "" };
+}
+
+/** Evaluates a Claude Code PreToolUse event against all 5 factory guards. */
+export function evaluate(event, options = {}) {
+  if (!event || typeof event !== "object") return { allow: true };
+  const toolName = event.tool_name || "";
+  const toolInput = event.tool_input && typeof event.tool_input === "object" ? event.tool_input : {};
+  const env = options.env || process.env;
+  const platform = options.platform || process.platform;
+  const cwd = event.cwd || process.cwd();
+
+  const { worktreeRoot, mainRepoRoot, branch } = detectGitContext(cwd, options, platform);
+  let config = options.config;
+  if (config === undefined) {
+    try {
+      config = loadConfig(worktreeRoot || cwd).config;
+    } catch {
+      config = {};
+    }
+  }
+
+  const worktreeNorm = worktreeRoot ? normalizePath(worktreeRoot, cwd, platform) : null;
+  const builder = isBuilderRole(worktreeNorm, branch, config, env);
+
+  // Extract file path for file-based tools
+  const rawFilePath = toolInput.file_path || toolInput.notebook_path || toolInput.path || "";
+  const targetNorm = FILE_TOOLS.has(toolName) && rawFilePath ? normalizePath(rawFilePath, cwd, platform) : null;
+  const relPath = targetNorm && worktreeNorm ? relativeTo(targetNorm, worktreeNorm) : null;
+
+  // Guard 1: Worktree Boundary Guard
+  if (WRITE_TOOLS.has(toolName) && targetNorm && worktreeNorm && !isInside(targetNorm, worktreeNorm)) {
+    const runsFolder = config?.runsFolder || ".factory/runs";
+    const allowedRoots = [];
+    if (mainRepoRoot) allowedRoots.push(normalizePath(runsFolder, mainRepoRoot, platform));
+    allowedRoots.push(normalizePath(runsFolder, worktreeRoot, platform));
+    if (env.FACTORY_HANDBACK_PATH) allowedRoots.push(normalizePath(env.FACTORY_HANDBACK_PATH, cwd, platform));
+
+    const inAllowed = allowedRoots.some((root) => isInside(targetNorm, root));
+    if (!inAllowed) {
+      return { allow: false, reason: `target path "${rawFilePath}" is outside active worktree "${worktreeRoot}"` };
+    }
+  }
+
+  // Guard 2: Secrets Guard (file tools)
+  if (FILE_TOOLS.has(toolName) && rawFilePath) {
+    if (isSecretFile(rawFilePath, relPath, config)) {
+      return { allow: false, reason: `secret file access blocked: "${rawFilePath}"` };
+    }
+  }
+
+  // Guard 3: Builder Boundary Guard (file tools)
+  if (builder && WRITE_TOOLS.has(toolName) && relPath !== null && isGovernanceFile(relPath)) {
+    return { allow: false, reason: `builder cannot modify kit/governance file "${relPath}"` };
+  }
+
+  // Guard 4: Holdout Scenarios Guard (file tools)
+  const holdouts = Array.isArray(config?.levels?.holdout) ? config.levels.holdout : [];
+  if (builder && holdouts.length > 0 && FILE_TOOLS.has(toolName) && relPath !== null) {
+    const relLower = relPath.toLowerCase();
+    for (const h of holdouts) {
+      const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
+      if (prefix && (relLower === prefix || relLower.startsWith(`${prefix}/`))) {
+        return { allow: false, reason: `builder cannot access holdout scenario path "${relPath}"` };
+      }
+    }
+  }
+
+  // Bash guards (Guards 2, 3, 4, 5)
+  if (toolName === "Bash" && typeof toolInput.command === "string" && toolInput.command.trim()) {
+    const command = toolInput.command;
+    const subcommands = splitCommands(command);
+
+    for (const sub of subcommands) {
+      const tokens = tokenize(sub);
+      if (!tokens.length) continue;
+
+      // Guard 2: Secrets Guard (Bash)
+      const list = stripEnvPrefix(tokens);
+      const cmd = commandBase(list[0]);
+      if (SECRET_READ_CMDS.has(cmd)) {
+        for (const arg of list.slice(1)) {
+          if (arg.startsWith("-")) continue;
+          const cleanArg = arg.replace(/^<+/, "");
+          if (isSecretFile(cleanArg, cleanArg, config)) {
+            return { allow: false, reason: `secret file access blocked in Bash command: "${cleanArg}"` };
+          }
+        }
+      }
+      for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i] === "<" && tokens[i + 1] && isSecretFile(tokens[i + 1], tokens[i + 1], config)) {
+          return { allow: false, reason: `secret file redirection blocked in Bash command: "${tokens[i + 1]}"` };
+        }
+        if (tokens[i].startsWith("<") && tokens[i].length > 1) {
+          const target = tokens[i].slice(1);
+          if (isSecretFile(target, target, config)) {
+            return { allow: false, reason: `secret file redirection blocked in Bash command: "${target}"` };
+          }
+        }
+      }
+
+      // Guard 3: Builder Boundary Guard (Bash)
+      const gitCmd = parseGitCommand(tokens);
+      if (builder && gitCmd) {
+        if (gitCmd.sub === "push") return { allow: false, reason: "builder cannot run git push" };
+        if (gitCmd.sub === "stash") return { allow: false, reason: "builder cannot run git stash" };
+        if (gitCmd.sub === "reset" && gitCmd.args.includes("--hard")) {
+          return { allow: false, reason: "builder cannot run git reset --hard" };
+        }
+      }
+
+      // Guard 5: Lead Lock Guard (Bash)
+      if (isBatchMerge(tokens) || isProtectedPush(gitCmd, branch, config)) {
+        const activeLead = findActiveLead(env, config, mainRepoRoot, worktreeRoot);
+        if (activeLead) {
+          const currentSession = event.session_id || env.CLAUDE_CODE_SESSION_ID || "";
+          if (currentSession !== activeLead) {
+            return {
+              allow: false,
+              reason: `lead lock is held by session "${activeLead}"; current session "${currentSession || "none"}" cannot run merge or protected push`,
+            };
+          }
+        }
+      }
+    }
+
+    // Guard 4: Holdout Scenarios Guard (Bash)
+    if (builder && holdouts.length > 0) {
+      const normalizedCmd = command.replaceAll("\\", "/");
+      for (const h of holdouts) {
+        const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+        if (!prefix) continue;
+        const re = new RegExp(`(?:^|[\\s"'=:/(\\[])(?:\\.\\/)?${escapeRe(prefix)}(?:$|[/\\s"':)\\]])`, "i");
+        if (re.test(normalizedCmd)) {
+          return { allow: false, reason: `builder cannot access holdout scenario path "${prefix}" in Bash` };
+        }
+      }
+    }
+  }
+
+  return { allow: true };
+}
+
+function main() {
+  const raw = fs.readFileSync(0, "utf8").trim();
+  if (!raw) process.exit(0);
+  let event;
+  try {
+    event = JSON.parse(raw);
+  } catch (e) {
+    process.stderr.write(`BLOCKED: invalid JSON hook input (${e.message})\n`);
+    process.exit(2);
+  }
+  const result = evaluate(event);
+  if (!result.allow) {
+    process.stderr.write(`BLOCKED: ${result.reason}\n`);
+    process.exit(2);
+  }
+  process.exit(0);
+}
+
+if (isEntry(import.meta.url)) main();
