@@ -4,7 +4,7 @@
 
 **Many AI agents build. One leads. Another one checks. You say go, and are asked again only for what is risky.**
 
-A tool-agnostic core (`tools/factory/`) that works with any coding agent (Claude Code, Cursor, Codex, Antigravity), plus a turnkey Claude Code adapter (`.claude/` skills and rules).<br>
+A tool-agnostic core (`tools/factory/`) that works with any coding agent (Claude Code, Cursor, Codex, Antigravity), plus a turnkey Claude Code adapter (`.claude/` skills, rules and agent types).<br>
 Any language. No dependencies beyond git and Node 20. MIT licensed.
 
 [The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [The scripts](#the-scripts) · [Real run receipts](docs/EXAMPLE-RUN.md) · [No spec?](docs/NO-SPEC.md) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
@@ -60,7 +60,7 @@ node software-factory/install.mjs your-project --preset typescript-node
 
 Available presets: `typescript-node`, `python`, `go`, `java-gradle` (stored in `presets/`). Omit `--preset` to copy the default `factory.config.json`.
 
-The installer copies `FACTORY.md`, `factory.config.json`, `tools/factory/`, and `.claude/` (skills and rules). It never touches your `.claude/settings.json`. On a first install it never overwrites existing files.
+The installer copies `FACTORY.md`, `factory.config.json`, `tools/factory/`, and `.claude/` (skills, rules and two agent types). It never touches your `.claude/settings.json`. On a first install it never overwrites existing files.
 
 To pull later kit updates without touching your project's `FACTORY.md` or `factory.config.json`:
 
@@ -192,11 +192,20 @@ node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/t
 
 ## The guard (experimental)
 
-`guard.mjs` can stop an agent before it reads a secret file, pushes, or merges while another chat leads. It is **off** until you switch it on, because it does not yet fit how this kit starts builders:
+`guard.mjs` stops an agent before it does what its brief forbids. It is **off** until you switch it on.
 
-- **After a handover it can stop builders from writing their own code.** It judges an agent by the folder of the chat that started it, not by the builder's own worktree.
-- **Under the first lead it holds builders back only in part,** for the same reason.
-- **It is a safety net, not a lock.** Some ways of reading a secret file get past it.
+| Who | Held back from |
+|---|---|
+| Builder | Writing outside a package's worktree, pushing, `git stash`, `git reset --hard`, merging, changing the kit or its rules, opening hidden tests |
+| Checker | The same, except that it may open hidden tests, change the kit and `reset` |
+| A second lead | Merging a batch and pushing the main branch while the first one leads |
+| Everyone | Opening a secret file |
+
+What to know before you switch it on:
+
+- **Every agent that a chat starts counts as a builder,** unless its type has the word "checker". The kit has both types: [`factory-builder`](copy-into-your-repo/.claude/agents/factory-builder.md) and [`factory-checker`](copy-into-your-repo/.claude/agents/factory-checker.md).
+- **One builder can still write in another builder's worktree.** The guard sees that a file is in a package's worktree, not whose it is.
+- **It is a safety net, not a lock.** It judges the file tools fully and shell commands only by their plain form, so a determined command gets past it.
 
 To try it, copy the `hooks` part of [`guard-settings.example.json`](copy-into-your-repo/tools/factory/guard-settings.example.json) into your project's `.claude/settings.json`. To switch it off, take it out again.
 

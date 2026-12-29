@@ -253,13 +253,37 @@ function isIntegrationBranch(branch, config, env) {
   return branch === "integration" || /(?:^|\/)integration(?:\/|$)/i.test(branch);
 }
 
-function isBuilderRole(worktreeRootNorm, branch, config, env, isLeadSession = false, isChecker = false) {
+/** An agent the lead started runs in the lead's folder, with the lead's session id and environment. So its agent_id decides first, never its folder. */
+function isBuilderRole({ isSubagent, isChecker, isLeadSession, worktreeRootNorm, branch, config, env }) {
+  if (isSubagent) return !isChecker;
   const role = (env.FACTORY_ROLE || "").trim().toLowerCase();
   if (role === "builder") return true;
-  if (role === "lead" || role === "checker" || isChecker) return false;
-  if (isLeadSession) return false;
+  if (role === "lead" || role === "checker" || isLeadSession) return false;
   const inWorktrees = /(?:^|\/)\.claude\/worktrees(?:\/|$)/i.test(worktreeRootNorm || "");
   return inWorktrees && !isIntegrationBranch(branch, config, env);
+}
+
+/** The checkout a path lies in: the nearest folder above it with a .git entry. `linked` is true for a worktree of this project. */
+function checkoutOf(targetNorm, mainRepoNorm) {
+  for (let dir = targetNorm; ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, ".git");
+    if (fs.existsSync(dotGit)) {
+      let linked = false;
+      if (mainRepoNorm && fs.statSync(dotGit).isFile()) {
+        const gitdir = fs.readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m)?.[1].trim();
+        linked = Boolean(gitdir) && isInside(normalizePath(gitdir, dir), `${mainRepoNorm}/.git/worktrees`);
+      }
+      return { root: normalizePath(dir, dir), linked };
+    }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** The lead's own worktrees are named after the run: <run> to merge in, <run>-w2, <run>-w3 for the chats after a handover (SKILL.md, section 1). */
+function isLeadsWorktree(rootNorm, run) {
+  if (!run) return false;
+  const family = run.toLowerCase().replace(/-w\d+$/, "");
+  return new RegExp(`^${escapeRe(family)}(-w\\d+)?$`).test(path.posix.basename(rootNorm).toLowerCase());
 }
 
 /** Extracts an active Lead session ID from RESUME.md or state.json in a run directory, or null if none. */
@@ -308,33 +332,41 @@ function readLeadFromDir(dir) {
   return null;
 }
 
-function findActiveLead(env, config, mainRepoRoot, worktreeRoot) {
-  if (env.FACTORY_RUN_DIR) {
-    const id = readLeadFromDir(env.FACTORY_RUN_DIR);
-    if (id) return id;
-    return null;
+/** From state.json, else from the folder's name, <date>-<run>. */
+function runName(dir) {
+  try {
+    const { run } = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+    if (typeof run === "string" && run.trim()) return run.trim();
+  } catch {
+    // No state.json, or not readable: the folder's name says it too.
   }
+  return path.basename(dir).replace(/^\d{4}-\d{2}-\d{2}-/, "");
+}
 
-  const runsFolder = config?.runsFolder || ".factory/runs";
-  const roots = [...new Set([mainRepoRoot, worktreeRoot].filter(Boolean))];
+/** Every run that has a lead now, newest first by its dated folder name: { lead: <session id>, run: <name> }. */
+function findLedRuns(env, config, mainRepoRoot, worktreeRoot) {
+  const read = (dir) => {
+    const lead = readLeadFromDir(dir);
+    return lead ? [{ lead, run: runName(dir) }] : [];
+  };
+  if (env.FACTORY_RUN_DIR) return read(env.FACTORY_RUN_DIR);
+
+  const direct = [];
+  const dated = [];
+  const roots = new Set([mainRepoRoot, worktreeRoot].filter(Boolean));
+  const worktrees = path.join(mainRepoRoot || "", ".claude", "worktrees"); // a background lead keeps its run folder in one of these
+  if (mainRepoRoot && fs.existsSync(worktrees)) for (const name of fs.readdirSync(worktrees)) roots.add(path.join(worktrees, name));
   for (const root of roots) {
-    const base = path.resolve(root, runsFolder);
-    if (!fs.existsSync(base)) continue;
-    const direct = readLeadFromDir(base);
-    if (direct) return direct;
+    const base = path.resolve(root, config?.runsFolder || ".factory/runs");
+    direct.push(...read(base));
     try {
-      const entries = fs.readdirSync(base, { withFileTypes: true })
-        .filter((e) => e.isDirectory())
-        .sort((a, b) => b.name.localeCompare(a.name)); // newest date-prefixed run folder first
-      for (const entry of entries) {
-        const found = readLeadFromDir(path.join(base, entry.name));
-        if (found) return found;
-      }
+      for (const e of fs.readdirSync(base, { withFileTypes: true })) if (e.isDirectory()) dated.push(path.join(base, e.name));
     } catch {
-      // Ignore unreadable runsFolder.
+      // No runs folder here.
     }
   }
-  return null;
+  dated.sort((x, y) => path.basename(y).localeCompare(path.basename(x)));
+  return [...direct, ...dated.flatMap(read)];
 }
 
 function isProtectedPush(gitCmd, currentBranch, config) {
@@ -427,19 +459,28 @@ export function evaluate(event, options = {}) {
   const currentSession = event.session_id || env.CLAUDE_CODE_SESSION_ID || "";
   const isSubagent = Boolean(event.agent_id && String(event.agent_id).trim());
   const isChecker = /\bchecker\b/i.test(String(event.agent_type || ""));
-  const activeLead = findActiveLead(env, config, mainRepoRoot, worktreeRoot);
-  // A subagent shares its parent lead's session_id, so any event carrying agent_id is NEVER the lead.
-  const isLeadSession = !isSubagent && Boolean(activeLead && currentSession && currentSession === activeLead);
-  const builder = isBuilderRole(worktreeNorm, branch, config, env, isLeadSession, isChecker);
+  const ledRuns = findLedRuns(env, config, mainRepoRoot, worktreeRoot);
+  const activeLead = ledRuns[0]?.lead ?? null; // the newest run holds the lock
+  const ownRun = ledRuns.find((r) => r.lead === currentSession); // an agent has its lead's session id
+  const activeRun = ownRun ?? ledRuns[0];
+  const isLeadSession = !isSubagent && Boolean(ownRun);
+  const builder = isBuilderRole({ isSubagent, isChecker, isLeadSession, worktreeRootNorm: worktreeNorm, branch, config, env });
 
   // Extract file path for file-based and search tools
   const rawFilePath = toolInput.file_path || toolInput.notebook_path || toolInput.path || "";
   const targetNorm = (FILE_TOOLS.has(toolName) || SEARCH_TOOLS.has(toolName)) && rawFilePath ? normalizePath(rawFilePath, cwd, platform) : null;
-  const relPath = targetNorm && worktreeNorm ? relativeTo(targetNorm, worktreeNorm) : null;
+  // The checkout the file lies in, which for a subagent is not the folder it runs in.
+  const target = targetNorm && platform === process.platform ? checkoutOf(targetNorm, mainRepoNorm) : null;
+  const targetRoot = target?.linked ? target.root : worktreeNorm;
+  const relPath = targetNorm && targetRoot ? relativeTo(targetNorm, targetRoot) : null;
   const mainRelPath = targetNorm && mainRepoNorm ? relativeTo(targetNorm, mainRepoNorm) : null;
 
   // Guard 1: Worktree Boundary Guard
-  if (WRITE_TOOLS.has(toolName) && targetNorm && worktreeNorm && !isInside(targetNorm, worktreeNorm)) {
+  const inLeadsWorktree = Boolean(target?.linked) && (isLeadsWorktree(target.root, activeRun?.run) || isIntegrationBranch(path.posix.basename(target.root), config, env));
+  let inOwnPlace;
+  if (isSubagent && activeRun) inOwnPlace = Boolean(target?.linked) && !inLeadsWorktree;
+  else inOwnPlace = isInside(targetNorm || "", worktreeNorm) || (Boolean(target?.linked) && (isSubagent || isLeadSession));
+  if (WRITE_TOOLS.has(toolName) && targetNorm && worktreeNorm && !inOwnPlace) {
     const runsFolder = config?.runsFolder || ".factory/runs";
     const allowedRoots = [];
     if (mainRepoRoot) {
@@ -447,6 +488,7 @@ export function evaluate(event, options = {}) {
       allowedRoots.push(normalizePath(".scratch", mainRepoRoot, platform));
     }
     allowedRoots.push(normalizePath(runsFolder, worktreeRoot, platform));
+    if (target) allowedRoots.push(normalizePath(runsFolder, target.root, platform));
     allowedRoots.push(normalizePath(path.join(os.tmpdir(), "claude"), cwd, platform));
     if (env.FACTORY_HANDBACK_PATH) allowedRoots.push(normalizePath(env.FACTORY_HANDBACK_PATH, cwd, platform));
     // Allow Claude Code's own user-level memory/config directory (~/.claude)
@@ -455,7 +497,10 @@ export function evaluate(event, options = {}) {
 
     const inAllowed = allowedRoots.some((root) => isInside(targetNorm, root));
     if (!inAllowed) {
-      return { allow: false, reason: `target path "${rawFilePath}" is outside active worktree "${worktreeRoot}"` };
+      const reason = isSubagent && activeRun
+        ? `"${rawFilePath}" is not in a package worktree; write only in the worktree your brief names, by its absolute path`
+        : `target path "${rawFilePath}" is outside active worktree "${worktreeRoot}"`;
+      return { allow: false, reason };
     }
   }
 
@@ -480,7 +525,7 @@ export function evaluate(event, options = {}) {
     return { allow: false, reason: `builder cannot modify kit/governance file "${relPath}"` };
   }
 
-  // Guard 4: Holdout Scenarios Guard (blocks builders; checkers exempt via FACTORY_ROLE=checker or agent_type)
+  // Guard 4: Holdout Scenarios Guard (blocks builders; a subagent whose type has the word "checker" may read them)
   const holdouts = Array.isArray(config?.levels?.holdout) ? config.levels.holdout : [];
   if (builder && holdouts.length > 0 && (FILE_TOOLS.has(toolName) || SEARCH_TOOLS.has(toolName)) && (targetNorm || rawFilePath)) {
     const candidates = [relPath, mainRelPath].filter((p) => p !== null).map((p) => p.toLowerCase());
@@ -535,10 +580,11 @@ export function evaluate(event, options = {}) {
 
       // Guard 3: Builder Boundary Guard (shell)
       const gitCmd = parseGitCommand(tokens);
-      if (builder && gitCmd) {
-        if (gitCmd.sub === "push") return { allow: false, reason: "builder cannot run git push" };
-        if (gitCmd.sub === "stash") return { allow: false, reason: "builder cannot run git stash" };
-        if (gitCmd.sub === "reset" && gitCmd.args.includes("--hard")) {
+      if ((builder || isChecker) && gitCmd) {
+        const who = builder ? "builder" : "checker";
+        if (gitCmd.sub === "push") return { allow: false, reason: `${who} cannot run git push` };
+        if (gitCmd.sub === "stash") return { allow: false, reason: `${who} cannot run git stash` };
+        if (builder && gitCmd.sub === "reset" && gitCmd.args.includes("--hard")) {
           return { allow: false, reason: "builder cannot run git reset --hard" };
         }
       }
