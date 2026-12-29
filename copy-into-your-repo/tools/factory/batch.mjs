@@ -1,12 +1,13 @@
 // Merges a batch of finished packages, then runs every check to the end, so one run shows every fault.
-//   node tools/factory/batch.mjs merge <integration worktree> <branch>... [--trailer "Co-Authored-By: ..."]
-//   node tools/factory/batch.mjs check <integration worktree>
-//   node tools/factory/batch.mjs gate  <integration worktree>
+//   node tools/factory/batch.mjs merge <integration worktree> <branch>... [--trailer "Co-Authored-By: ..."] [--allow-config-change]
+//   node tools/factory/batch.mjs check <integration worktree> [--allow-config-change]
+//   node tools/factory/batch.mjs gate  <integration worktree> [--allow-config-change]
 // merge: each branch gets its own merge commit. A conflict, or a red "afterEachMerge" check, stops the batch with that merge left open:
 //        resolve it, commit, and run again with the branches that are left. After the last merge every "batch" check runs.
 // check: merges nothing, runs every "batch" check: after a change by hand.
 // gate:  merges nothing, runs every "gate" check.
-// The checks are in factory.config.json: { "name", "run", "mustPrint" (a pattern the output has to hold), "heavy" (false: takes no slot) }.
+// The checks are in factory.config.json: { "name", "run", "mustPrint" (a pattern the output has to hold), "heavy" (false: takes no slot),
+//   "timeoutSeconds" (default 600), "requires" (check names that must pass first), "parallel" (true with heavy:false runs adjacent checks concurrently) }.
 // It never pushes, and it will not merge into a protected branch. Only the line "BATCH GOOD" or "GATE GREEN" counts.
 // Logs: <worktree>/.scratch/factory/. The last line is always "END <exit code>": without it the run was killed and says nothing.
 import { spawn, spawnSync } from "node:child_process";
@@ -15,8 +16,9 @@ import path from "node:path";
 import { git, loadConfig } from "./config.mjs";
 import { acquire } from "./slot.mjs";
 
-const USAGE = `usage: node tools/factory/batch.mjs merge <integration worktree> <branch>... [--trailer "..."]
-       node tools/factory/batch.mjs check|gate <integration worktree>`;
+const DEFAULT_TIMEOUT_SECONDS = 600;
+const USAGE = `usage: node tools/factory/batch.mjs merge <integration worktree> <branch>... [--trailer "..."] [--allow-config-change]
+       node tools/factory/batch.mjs check|gate <integration worktree> [--allow-config-change]`;
 const end = (code) => {
   console.log(`END ${code}`);
   process.exit(code);
@@ -32,6 +34,11 @@ process.on("uncaughtException", (e) => stop(`STOPPED: ${(e.stderr || "").toStrin
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--trailer");
 const trailer = at < 0 ? "" : argv.splice(at, 2)[1];
+let allowConfigChange = false;
+for (let i; (i = argv.indexOf("--allow-config-change")) >= 0; ) {
+  allowConfigChange = true;
+  argv.splice(i, 1);
+}
 const [mode, folder, ...branches] = argv;
 if (!["merge", "check", "gate"].includes(mode) || !folder || (mode === "merge") !== branches.length > 0 || branches.some((b) => b.startsWith("-")) || trailer === undefined) {
   console.error(USAGE);
@@ -43,44 +50,184 @@ const logs = path.join(wt, ".scratch", "factory");
 const dirty = () => git(wt, "status", "--porcelain", "--untracked-files=normal").split("\n").map((l) => l.trim().replace(/^\S+\s+/, "")).filter((f) => f && !f.startsWith(".scratch/"));
 const head = () => git(wt, "rev-parse", "--short", "HEAD");
 
-function toLog(command, file, env) {
+/** Kills a child process and everything it spawned. */
+function killTree(child) {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  } else {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // Process group already gone or not a leader: fall back to the direct child.
+    }
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch {
+    // Already exited.
+  }
+}
+
+function toLog(command, file, env, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS) {
   return new Promise((resolve) => {
     const out = fs.openSync(file, "w");
-    const child = spawn(command, { cwd: wt, shell: true, stdio: ["ignore", out, out], env });
+    // On POSIX, detached makes the child a process-group leader so -pid kills its whole tree.
+    const child = spawn(command, { cwd: wt, shell: true, detached: process.platform !== "win32", stdio: ["ignore", out, out], env });
+    let finished = false;
+    let timedOut = false;
     const done = (code) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
       fs.closeSync(out);
-      resolve(code ?? 1);
+      resolve({ code: code ?? 1, timedOut });
     };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+    }, timeoutSeconds * 1000);
     child.on("error", () => done(1));
     child.on("close", done);
   });
 }
 
 /** Runs one check. Passed means exit 0 and, when the check says so, that its output holds the wanted line: a skipped run can exit 0. */
-async function check({ name, run, mustPrint, heavy = true }) {
+async function check({ name, run, mustPrint, heavy = true, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS }) {
   const file = path.join(logs, `${name.replace(/[^\w-]+/g, "-")}.txt`);
   // Started inside a slot, this run already has one: waiting for a second could wait for itself.
   const release = heavy && !process.env.HEAVY_SLOT_HELD ? await acquire({ command: run }) : () => {};
   const started = Date.now();
-  let code;
+  let code, timedOut;
   try {
-    code = await toLog(run, file, heavy ? { ...process.env, HEAVY_SLOT_HELD: "1" } : process.env);
+    ({ code, timedOut } = await toLog(run, file, heavy ? { ...process.env, HEAVY_SLOT_HELD: "1" } : process.env, timeoutSeconds));
   } finally {
     release();
   }
   const text = fs.readFileSync(file, "utf8");
   const said = !mustPrint || new RegExp(mustPrint, "m").test(text);
-  const passed = code === 0 && said;
+  const passed = !timedOut && code === 0 && said;
   const last = text.trim().split("\n").at(-1).trim().slice(0, 120);
-  const why = code !== 0 ? `exit ${code}: ${last}` : said ? "" : `exit 0, but never printed /${mustPrint}/: counted as not run`;
-  console.log(`${passed ? "PASS" : "FAIL"} ${String(Math.round((Date.now() - started) / 1000)).padStart(5)}s  ${name}${why ? `  ${why}` : ""}`);
-  return passed;
+  const why = timedOut
+    ? `timed out after ${timeoutSeconds}s`
+    : code !== 0 ? `exit ${code}: ${last}` : said ? "" : `exit 0, but never printed /${mustPrint}/: counted as not run`;
+  const line = `${passed ? "PASS" : "FAIL"} ${String(Math.round((Date.now() - started) / 1000)).padStart(5)}s  ${name}${why ? `  ${why}` : ""}`;
+  return { name, passed, line };
 }
 
 async function all(checks) {
   const failed = [];
-  for (const c of checks) if (!(await check(c))) failed.push(c.name);
+  const failedSet = new Set();
+  for (let i = 0; i < checks.length; ) {
+    const c = checks[i];
+    const badDep = (c.requires || []).find((dep) => failedSet.has(dep));
+    if (badDep) {
+      console.log(`FAIL ${"0".padStart(5)}s  ${c.name}  SKIPPED (requires ${badDep})`);
+      failedSet.add(c.name);
+      failed.push(c.name);
+      i++;
+      continue;
+    }
+    // Adjacent light checks marked parallel run concurrently when their prerequisites are already done.
+    if (c.heavy === false && c.parallel === true) {
+      const group = [c];
+      const inGroup = new Set([c.name]);
+      while (i + group.length < checks.length) {
+        const next = checks[i + group.length];
+        const deps = next.requires || [];
+        if (next.heavy !== false || next.parallel !== true) break;
+        if (deps.some((dep) => failedSet.has(dep) || inGroup.has(dep))) break;
+        group.push(next);
+        inGroup.add(next.name);
+      }
+      const results = await Promise.all(group.map((item) => check(item)));
+      for (const r of results) {
+        console.log(r.line);
+        if (!r.passed) {
+          failedSet.add(r.name);
+          failed.push(r.name);
+        }
+      }
+      i += group.length;
+      continue;
+    }
+    const r = await check(c);
+    console.log(r.line);
+    if (!r.passed) {
+      failedSet.add(r.name);
+      failed.push(r.name);
+    }
+    i++;
+  }
   return failed;
+}
+
+/** Sorts object keys recursively so formatting or key-order changes do not look like check tampering. */
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])]));
+  return v;
+}
+
+/** Checks that a candidate config keeps the same baseBranch and checks as baseConfig. */
+function assertConfigMatchesBase(candidate, baseConfig, baseBranch, label) {
+  if (label && candidate.baseBranch !== baseBranch) {
+    stop(`STOPPED: ${label} changes baseBranch in factory.config.json (was ${baseBranch}); pass --allow-config-change if intentional`);
+  }
+  if (JSON.stringify(canonical(candidate.checks || {})) !== JSON.stringify(canonical(baseConfig.checks || {}))) {
+    stop(`STOPPED: checks in factory.config.json${label ? ` (${label})` : ""} differ from ${baseBranch}; pass --allow-config-change if intentional`);
+  }
+}
+
+function verifyChecksUnchanged(config) {
+  if (!config.baseBranch || allowConfigChange) return null;
+  let baseText;
+  try {
+    baseText = git(wt, "show", `${config.baseBranch}:factory.config.json`);
+  } catch {
+    return null; // baseBranch ref does not exist or has no factory.config.json
+  }
+  let baseConfig;
+  try {
+    baseConfig = JSON.parse(baseText.trim());
+  } catch (e) {
+    stop(`STOPPED: factory.config.json in ${config.baseBranch} is not valid JSON: ${e.message}`);
+  }
+  assertConfigMatchesBase(config, baseConfig, config.baseBranch, "");
+  return baseConfig;
+}
+
+function verifyBranchConfig(branch, baseConfig, baseBranch) {
+  try {
+    git(wt, "rev-parse", "--verify", "--quiet", `${branch}^{commit}`);
+  } catch {
+    return; // unknown ref: let merge() report "could not merge <branch>"
+  }
+  let text;
+  try {
+    text = git(wt, "show", `${branch}:factory.config.json`);
+  } catch {
+    stop(`STOPPED: branch ${branch} deletes factory.config.json; pass --allow-config-change if intentional`);
+  }
+  let branchConfig;
+  try {
+    branchConfig = JSON.parse(text.trim());
+  } catch (e) {
+    stop(`STOPPED: factory.config.json in ${branch} is not valid JSON: ${e.message}`);
+  }
+  assertConfigMatchesBase(branchConfig, baseConfig, baseBranch, `branch ${branch}`);
+}
+
+function verifyWorkingConfig(baseConfig, baseBranch, branch) {
+  const file = path.join(wt, "factory.config.json");
+  if (!fs.existsSync(file)) stop(`STOPPED: merging ${branch} deleted factory.config.json; pass --allow-config-change if intentional`);
+  let mergedConfig;
+  try {
+    mergedConfig = JSON.parse(fs.readFileSync(file, "utf8").trim());
+  } catch (e) {
+    stop(`STOPPED: factory.config.json after merging ${branch} is not valid JSON: ${e.message}`);
+  }
+  assertConfigMatchesBase(mergedConfig, baseConfig, baseBranch, `after merging ${branch}`);
 }
 
 function merge(branch, into) {
@@ -104,11 +251,18 @@ if (!fs.existsSync(wt)) stop(`no folder ${wt}`);
 // The empty folder of a removed worktree lies inside the main checkout, and git would work on that one.
 if (git(wt, "rev-parse", "--show-prefix")) stop(`${wt} is not the top folder of a worktree`);
 const { config } = loadConfig(wt, "HEAD");
+const baseConfig = verifyChecksUnchanged(config);
 const checks = config.checks || {};
 const wanted = checks[mode === "gate" ? "gate" : "batch"] || [];
 if (!wanted.length) stop(`factory.config.json names no "${mode === "gate" ? "gate" : "batch"}" checks: nothing was checked`);
 for (const c of [...(checks.afterEachMerge || []), ...wanted]) {
   if (!c.name || !c.run) stop(`a check in factory.config.json has no name or no run: ${JSON.stringify(c)}`);
+  if (c.timeoutSeconds !== undefined && (typeof c.timeoutSeconds !== "number" || !Number.isFinite(c.timeoutSeconds) || c.timeoutSeconds <= 0)) {
+    stop(`check "${c.name}" has invalid timeoutSeconds: ${JSON.stringify(c.timeoutSeconds)}`);
+  }
+  if (c.requires !== undefined && (!Array.isArray(c.requires) || c.requires.some((r) => typeof r !== "string"))) {
+    stop(`check "${c.name}" has invalid requires: ${JSON.stringify(c.requires)}`);
+  }
   new RegExp(c.mustPrint || ""); // a wrong pattern stops here, not later with a merge left open
 }
 fs.mkdirSync(logs, { recursive: true });
@@ -119,12 +273,14 @@ if (mode === "merge") {
   if (!into) stop("no branch is checked out there");
   // Any case: on a Mac or Windows disk "git switch MAIN" is main.
   if ((config.protectedBranches || ["main", "master"]).some((b) => b.toLowerCase() === into.toLowerCase())) stop(`will not merge into ${into}: use an integration branch`);
+  if (baseConfig) for (const b of branches) verifyBranchConfig(b, baseConfig, config.baseBranch);
   for (const b of branches) {
     const commit = merge(b, into);
     if (typeof commit === "string") {
       console.log(`${b}: ${commit}`);
       continue;
     }
+    if (baseConfig) verifyWorkingConfig(baseConfig, config.baseBranch, b);
     const red = await all(checks.afterEachMerge || []);
     if (red.length) stop(`RED after ${b}: ${red.join(", ")}. The merge is left open.`);
     commit();
