@@ -47,6 +47,8 @@ Make `<runsFolder>/<date>-<run>/` in the main checkout, or, for a background cha
 | `FRICTION.md` | the "What slowed me down" sections, ordered by time lost. Fix the top ones before the next wave |
 | `briefs/`, `handbacks/` | one file per agent |
 
+**A run of one wave or less, with no handover, needs only `RESUME.md` and `LOG.md`** beside the state files, briefs and hand-backs. Questions, decisions and lessons go into `LOG.md`, written out in full: a letter or a number alone means nothing to the next reader. Start the other files when the run grows.
+
 Track run state with `tools/factory/state.mjs`:
 - `init <runDir> --run <name> --lead <lead> --session <id> --go "<text>"` starts the run folder.
 - `package <runDir> <pkg> --status <planned|building|checking|merged|sent-back|dropped> ...` records package transitions, rounds, and planted-fault counts.
@@ -76,6 +78,8 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 - **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> <project>/.claude/worktrees/<run> <baseBranch>`. `<project>` is the absolute path of the main checkout: a relative path can put one worktree inside another, and it would be deleted with that one. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> <project>/.claude/worktrees/<package> <run>`. Put the absolute path in its brief.
 - **Start a builder as agent type `factory-builder`, a checker as `factory-checker`** (`.claude/agents/`), with the model named in the call. They run in your folder, so the type tells them to begin every command with `cd "<worktree>" &&`. **Never move your own chat into a worktree** (`EnterWorktree`, `claude --worktree`): Claude Code then stops you, and every agent you start, from writing or running git in any other. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
 - A fresh worktree has no installed packages and no env files. Make it ready as `FACTORY.md` says, before the first check.
+- **Two packages share a file format, a record or a call:** write its exact shape, with field names and one example, word for word in both briefs. Built apart from a loose description, each passes its own tests and they do not fit.
+- **A package depends on something outside the project** (a tool, an API, a command, a hook): its brief asks for one real example before the first test, and one real run before the merge.
 - You hand out shared numbers (migrations, tickets), never the builders.
 - Say what is allowed as well as what is forbidden. A rule written too broadly makes an agent take the slow way in silence.
 

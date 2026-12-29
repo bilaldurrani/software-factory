@@ -12,7 +12,7 @@ The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too
 2. **Try to bypass the rule from outside the builder's assumptions first:** how could a caller, incoming branch, another worktree path, an empty/unborn repo, or a different role evade this check without touching the lines the builder tested? Most real bugs sit here, not inside the happy path.
 3. **Take the fix out and watch the test fail,** then put it back in the same command. A test that still passes holds nothing: add the missing one.
 4. Try to break it: an empty or missing value; another role; someone else's record; the same action twice, or at the same moment; something cancelled or closed.
-5. Every caller and screen of what changed: does each handle the new value, refusal or field? When two packages depend on each other, at least one test must run through both.
+5. Every caller and screen of what changed: does each handle the new value, refusal or field? When two packages depend on each other, at least one test must run through both. When it depends on something outside the project, look for the real example its tests are built on, and for one real run.
 6. A failed read is never shown as "nothing there". No internal error text reaches a user.
 7. A migration: has its way back, is safe on the rows that exist, takes no long lock.
 8. Run what the builder listed as "written, not run". A line that says "skipped" is not a pass.

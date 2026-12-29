@@ -7,6 +7,7 @@ You build one package. Other builders work at the same time, each in their own w
 - **Files you own:** <...>  **Files others touch:** <...>
 - **Level:** <low, medium, high>  **Shared numbers for you:** <migration number, or "none">
 - **Hand-back file:** <path>
+- **Shared with another package:** <the exact shape, field names and one example, the same text in both briefs, or "nothing">
 - **Already ruled out:** <...>
 
 ## Rules
@@ -20,6 +21,7 @@ You build one package. Other builders work at the same time, each in their own w
 
 ## How to work
 - The rules in `.claude/rules/` hold: code, words, screens. Read them if they are not already in your context.
+- **Your code depends on something outside the project** (a tool, an API, a command, a hook): first capture one real input or answer and build the tests on that, not on how you think it behaves. Take secrets and personal data out before you save it. Before the hand-back, run it once for real, never against live data and never at a cost your brief does not name. Not possible: say so in the hand-back.
 - A failing test first, then the change. Commit in small steps: you may be stopped at any moment.
 - Look for an existing helper before writing one. Delete what you replace, its tests and exports included.
 - A test makes its own data, takes dates from the same helper as the code, and has no fixed waits. Never "any" existing row.
