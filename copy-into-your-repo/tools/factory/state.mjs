@@ -320,9 +320,9 @@ export function snapshot(runDir, { repo, now } = {}) {
 
   const leadLabel = state.lead ?? "none";
   const sessionLabel = state.session ?? "none";
-  const lines = [
-    `Lead: ${leadLabel} (session ${sessionLabel}) since ${state.leadSince}`,
-    "",
+  const leadLine = `Lead: ${leadLabel} (session ${sessionLabel}) since ${state.leadSince}`;
+  const stateLines = [
+    "<!-- factory:state:start -->",
     `# Resume: ${state.run}`,
     "",
     `Generated: ${ts}${state.base ? ` | Base: \`${state.base}\`` : ""}`,
@@ -335,45 +335,62 @@ export function snapshot(runDir, { repo, now } = {}) {
   ];
 
   if (gitInfo) {
-    lines.push(`- Current branch: \`${gitInfo.branch}\``);
-    lines.push(`- HEAD: \`${gitInfo.head}\``);
-    lines.push("- Active worktrees:");
+    stateLines.push(`- Current branch: \`${gitInfo.branch}\``);
+    stateLines.push(`- HEAD: \`${gitInfo.head}\``);
+    stateLines.push("- Active worktrees:");
     for (const wt of gitInfo.worktrees) {
       const ref = wt.branch ? `\`${wt.branch}\`` : wt.detached ? "(detached)" : "(bare)";
       const wtHead = wt.head && !/^0+$/.test(wt.head) ? wt.head.slice(0, 7) : "(unborn)";
-      lines.push(`  - ${wt.path} — ${ref} @ \`${wtHead}\``);
+      stateLines.push(`  - ${wt.path} — ${ref} @ \`${wtHead}\``);
     }
   } else {
-    lines.push("_Not inspected (run snapshot with --repo <path>)._");
+    stateLines.push("_Not inspected (run snapshot with --repo <path>)._");
   }
 
-  lines.push("", "## Packages");
+  stateLines.push("", "## Packages");
   const pkgs = Object.values(state.packages).sort((a, b) => a.name.localeCompare(b.name));
   if (pkgs.length === 0) {
-    lines.push("_No packages recorded yet._");
+    stateLines.push("_No packages recorded yet._");
   } else {
-    lines.push("| Package | Status | Level | Branch | Rounds | Faults (caught/missed) | Elapsed (min) | Note |");
-    lines.push("|---|---|---|---|---:|---|---:|---|");
+    stateLines.push("| Package | Status | Level | Branch | Rounds | Faults (caught/missed) | Elapsed (min) | Note |");
+    stateLines.push("|---|---|---|---|---:|---|---:|---|");
     for (const pkg of pkgs) {
       const endIso = pkg.status === "merged" && pkg.mergedAt ? pkg.mergedAt : ts;
       const mins = elapsedMinutes(pkg.startedAt, endIso).toFixed(1);
-      lines.push(
+      stateLines.push(
         `| ${escapeCell(pkg.name)} | ${escapeCell(pkg.status)} | ${escapeCell(pkg.level ?? "-")} | ${escapeCell(pkg.branch ?? "-")} | ${pkg.rounds} | ${pkg.faultsCaught}/${pkg.faultsMissed} | ${mins} | ${escapeCell(pkg.note ?? "-")} |`
       );
     }
   }
 
-  lines.push("", "## Discrepancies");
+  stateLines.push("", "## Discrepancies");
   if (!gitInfo) {
-    lines.push("_Not checked (run snapshot with --repo <path>)._");
+    stateLines.push("_Not checked (run snapshot with --repo <path>)._");
   } else if (discrepancies.length === 0) {
-    lines.push("None.");
+    stateLines.push("None.");
   } else {
-    for (const item of discrepancies) lines.push(`- ${item}`);
+    for (const item of discrepancies) stateLines.push(`- ${item}`);
   }
+  stateLines.push("<!-- factory:state:end -->");
 
-  const markdown = `${lines.join("\n")}\n`;
+  const block = stateLines.join("\n");
   const file = path.join(runDir, RESUME_FILE);
+  let markdown;
+  if (fs.existsSync(file)) {
+    let existing = fs.readFileSync(file, "utf8");
+    existing = /^Lead:.*$/m.test(existing) ? existing.replace(/^Lead:.*$/m, leadLine) : `${leadLine}\n\n${existing}`;
+    const startTag = "<!-- factory:state:start -->";
+    const endTag = "<!-- factory:state:end -->";
+    const sIdx = existing.indexOf(startTag);
+    const eIdx = existing.indexOf(endTag);
+    if (sIdx !== -1 && eIdx !== -1 && eIdx > sIdx) {
+      markdown = `${existing.slice(0, sIdx)}${block}${existing.slice(eIdx + endTag.length)}`;
+    } else {
+      markdown = `${existing.trimEnd()}\n\n${block}\n`;
+    }
+  } else {
+    markdown = `${leadLine}\n\n${block}\n`;
+  }
   writeAtomic(file, markdown);
   return { file, markdown, git: gitInfo, discrepancies };
 }

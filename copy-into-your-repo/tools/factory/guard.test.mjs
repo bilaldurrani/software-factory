@@ -410,11 +410,11 @@ describe("CLI end-to-end and .claude/settings.json", () => {
     const settings = JSON.parse(raw);
     const rules = settings?.hooks?.PreToolUse;
     assert.ok(Array.isArray(rules) && rules.length > 0, "hooks.PreToolUse must be a non-empty array");
-    const entry = rules.find((r) => r.matcher === "Read|Edit|Write|MultiEdit|NotebookEdit|Bash");
-    assert.ok(entry, "matcher must be Read|Edit|Write|MultiEdit|NotebookEdit|Bash");
+    const entry = rules.find((r) => r.matcher === "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell");
+    assert.ok(entry, "matcher must cover Read, Edit, Write, MultiEdit, NotebookEdit, Grep, Glob, Bash, and PowerShell");
     assert.ok(
-      entry.hooks.some((h) => h.type === "command" && h.command === "node tools/factory/guard.mjs"),
-      "hook must run node tools/factory/guard.mjs",
+      entry.hooks.some((h) => h.type === "command" && h.command === 'node "$CLAUDE_PROJECT_DIR/tools/factory/guard.mjs"'),
+      'hook must run node "$CLAUDE_PROJECT_DIR/tools/factory/guard.mjs"',
     );
   });
 });

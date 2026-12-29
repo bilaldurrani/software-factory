@@ -181,9 +181,16 @@ function assertConfigMatchesBase(candidate, baseConfig, baseBranch, label) {
 
 function verifyChecksUnchanged(config) {
   if (!config.baseBranch || allowConfigChange) return null;
+  let ref = config.baseBranch;
+  try {
+    // Compare against the branch's merge-base with baseBranch so honest branches aren't blocked when main updates its checks.
+    ref = git(wt, "merge-base", config.baseBranch, "HEAD");
+  } catch {
+    // Fall back to baseBranch directly if merge-base is unavailable.
+  }
   let baseText;
   try {
-    baseText = git(wt, "show", `${config.baseBranch}:factory.config.json`);
+    baseText = git(wt, "show", `${ref}:factory.config.json`);
   } catch {
     return null; // baseBranch ref does not exist or has no factory.config.json
   }

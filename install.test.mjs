@@ -81,25 +81,27 @@ test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.con
   const init = runInstaller([target, "--preset", "typescript-node"]);
   assert.equal(init.status, 0, init.stderr || init.stdout);
 
-  // User edits project-owned files.
+  // User edits project-owned files (including .claude/settings.json permissions/hooks).
   const userFactoryMd = "# My Real Product\nOwner: Alice\n";
   const userConfig = JSON.stringify({ baseBranch: "origin/develop", custom: 1 }, null, 2) + "\n";
+  const userSettings = JSON.stringify({ permissions: { allow: ["Bash(npm test)"] } }, null, 2) + "\n";
   fs.writeFileSync(path.join(target, "FACTORY.md"), userFactoryMd, "utf8");
   fs.writeFileSync(path.join(target, "factory.config.json"), userConfig, "utf8");
+  fs.writeFileSync(path.join(target, ".claude", "settings.json"), userSettings, "utf8");
 
   // Simulate older kit-owned files and one missing new script.
   fs.writeFileSync(path.join(target, "tools", "factory", "batch.mjs"), "// old batch\n", "utf8");
   fs.writeFileSync(path.join(target, ".claude", "rules", "factory-words.md"), "# old rule\n", "utf8");
   fs.writeFileSync(path.join(target, ".claude", "skills", "factory", "SKILL.md"), "# old skill\n", "utf8");
-  fs.writeFileSync(path.join(target, ".claude", "settings.json"), "{}\n", "utf8");
   fs.rmSync(path.join(target, "tools", "factory", "state.mjs"));
 
   const res = runInstaller([target, "--upgrade", "--preset", "go"]);
   assert.equal(res.status, 0, res.stderr || res.stdout);
 
-  // User-owned files are untouched.
+  // User-owned files are untouched (including .claude/settings.json).
   assert.equal(fs.readFileSync(path.join(target, "FACTORY.md"), "utf8"), userFactoryMd);
   assert.equal(fs.readFileSync(path.join(target, "factory.config.json"), "utf8"), userConfig);
+  assert.equal(fs.readFileSync(path.join(target, ".claude", "settings.json"), "utf8"), userSettings);
 
   // Kit-owned files are updated to match source.
   for (const rel of [
@@ -107,14 +109,13 @@ test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.con
     "tools/factory/state.mjs",
     ".claude/rules/factory-words.md",
     ".claude/skills/factory/SKILL.md",
-    ".claude/settings.json",
   ]) {
     const expected = fs.readFileSync(path.join(KIT_DIR, rel), "utf8");
     const actual = fs.readFileSync(path.join(target, rel), "utf8");
     assert.equal(actual, expected, `${rel} should match kit source after --upgrade`);
   }
 
-  assert.match(res.stdout, /1 added, 4 updated, \d+ kept/);
+  assert.match(res.stdout, /1 added, 3 updated, \d+ kept/);
 });
 
 test("CLI rejects missing target, unknown preset, and unknown flag", (t) => {

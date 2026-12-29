@@ -12,15 +12,13 @@ export const PRESETS = Object.freeze(["typescript-node", "python", "go", "java-g
 const PRESET_SET = new Set(PRESETS);
 
 const KIT_OWNED_PREFIXES = ["tools/factory/", ".claude/rules/", ".claude/skills/"];
-const KIT_OWNED_FILES = new Set([".claude/settings.json"]);
-const USER_OWNED_FILES = new Set(["FACTORY.md", "factory.config.json"]);
+const USER_OWNED_FILES = new Set(["FACTORY.md", "factory.config.json", ".claude/settings.json"]);
 
 const USAGE = `usage: node install.mjs <targetDir> [--preset ${PRESETS.join("|")}] [--upgrade]`;
 
 export function isKitOwned(relPath) {
   const norm = relPath.replaceAll("\\", "/");
   if (USER_OWNED_FILES.has(norm)) return false;
-  if (KIT_OWNED_FILES.has(norm)) return true;
   return KIT_OWNED_PREFIXES.some((prefix) => norm.startsWith(prefix));
 }
 

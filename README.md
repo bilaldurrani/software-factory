@@ -205,3 +205,6 @@ If you take only three things:
 ## License
 
 [MIT](LICENSE) — Copyright (c) 2026 Bilal Durrani.
+
+> [!NOTE]
+> The method comes from daily work on a real product, and Wave 1 dogfooded the core scripts on this repo itself. The generic skills in this wording have not yet run a whole product project end-to-end. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.

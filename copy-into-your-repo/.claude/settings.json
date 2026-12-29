@@ -2,11 +2,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "node tools/factory/guard.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/factory/guard.mjs\""
           }
         ]
       }

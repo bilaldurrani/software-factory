@@ -1,11 +1,14 @@
 // Deterministic Claude Code PreToolUse hook enforcing factory safety boundaries.
 // Protocol: reads JSON on stdin; exits 0 to allow, exits 2 with "BLOCKED: <reason>" on stderr to deny.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { git, isEntry, loadConfig } from "./config.mjs";
 
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const FILE_TOOLS = new Set(["Read", ...WRITE_TOOLS]);
+const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
+const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
 const ALLOWED_ENV_FILES = new Set([".env.example", ".env.sample", ".env.template"]);
 const SECRET_READ_CMDS = new Set([
   "cat", "head", "tail", "less", "more", "type", "get-content", "gc",
@@ -212,10 +215,11 @@ function isIntegrationBranch(branch, config, env) {
   return branch === "integration" || /(?:^|\/)integration(?:\/|$)/i.test(branch);
 }
 
-function isBuilderRole(worktreeRootNorm, branch, config, env) {
+function isBuilderRole(worktreeRootNorm, branch, config, env, isLeadSession = false) {
   const role = (env.FACTORY_ROLE || "").trim().toLowerCase();
   if (role === "builder") return true;
   if (role === "lead" || role === "checker") return false;
+  if (isLeadSession) return false;
   const inWorktrees = /(?:^|\/)\.claude\/worktrees(?:\/|$)/i.test(worktreeRootNorm || "");
   return inWorktrees && !isIntegrationBranch(branch, config, env);
 }
@@ -228,7 +232,11 @@ function readLeadFromDir(dir) {
   if (fs.existsSync(stateFile)) {
     try {
       const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      if (state?.lead === null || (typeof state?.lead === "string" && state.lead.toLowerCase() === "none")) {
+        return null;
+      }
       const id =
+        state?.session ||
         state?.leadSessionId ||
         state?.lead?.sessionId ||
         state?.lead?.session_id ||
@@ -376,11 +384,15 @@ export function evaluate(event, options = {}) {
 
   const worktreeNorm = worktreeRoot ? normalizePath(worktreeRoot, cwd, platform) : null;
   const mainRepoNorm = mainRepoRoot ? normalizePath(mainRepoRoot, cwd, platform) : null;
-  const builder = isBuilderRole(worktreeNorm, branch, config, env);
+  const currentSession = event.session_id || env.CLAUDE_CODE_SESSION_ID || "";
+  const activeLead = findActiveLead(env, config, mainRepoRoot, worktreeRoot);
+  const isLeadSession = Boolean(activeLead && currentSession && currentSession === activeLead);
+  const explicitBuilder = (env.FACTORY_ROLE || "").trim().toLowerCase() === "builder";
+  const builder = isBuilderRole(worktreeNorm, branch, config, env, isLeadSession);
 
-  // Extract file path for file-based tools
+  // Extract file path for file-based and search tools
   const rawFilePath = toolInput.file_path || toolInput.notebook_path || toolInput.path || "";
-  const targetNorm = FILE_TOOLS.has(toolName) && rawFilePath ? normalizePath(rawFilePath, cwd, platform) : null;
+  const targetNorm = (FILE_TOOLS.has(toolName) || SEARCH_TOOLS.has(toolName)) && rawFilePath ? normalizePath(rawFilePath, cwd, platform) : null;
   const relPath = targetNorm && worktreeNorm ? relativeTo(targetNorm, worktreeNorm) : null;
   const mainRelPath = targetNorm && mainRepoNorm ? relativeTo(targetNorm, mainRepoNorm) : null;
 
@@ -391,6 +403,9 @@ export function evaluate(event, options = {}) {
     if (mainRepoRoot) allowedRoots.push(normalizePath(runsFolder, mainRepoRoot, platform));
     allowedRoots.push(normalizePath(runsFolder, worktreeRoot, platform));
     if (env.FACTORY_HANDBACK_PATH) allowedRoots.push(normalizePath(env.FACTORY_HANDBACK_PATH, cwd, platform));
+    // Allow Claude Code's own user-level memory/config directory (~/.claude)
+    const claudeHome = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+    if (claudeHome) allowedRoots.push(normalizePath(claudeHome, cwd, platform));
 
     const inAllowed = allowedRoots.some((root) => isInside(targetNorm, root));
     if (!inAllowed) {
@@ -398,10 +413,19 @@ export function evaluate(event, options = {}) {
     }
   }
 
-  // Guard 2: Secrets Guard (file tools)
+  // Guard 2: Secrets Guard (file & search tools)
   if (FILE_TOOLS.has(toolName) && rawFilePath) {
     if (isSecretFile(rawFilePath, relPath, config)) {
       return { allow: false, reason: `secret file access blocked: "${rawFilePath}"` };
+    }
+  }
+  if (SEARCH_TOOLS.has(toolName)) {
+    const searchTargets = [toolInput.path, toolInput.glob, toolInput.pattern].filter((v) => typeof v === "string" && v.trim());
+    for (const st of searchTargets) {
+      const candidateRel = st === toolInput.path ? relPath : st;
+      if (isSecretFile(st, candidateRel, config)) {
+        return { allow: false, reason: `secret file search blocked in ${toolName}: "${st}"` };
+      }
     }
   }
 
@@ -410,9 +434,9 @@ export function evaluate(event, options = {}) {
     return { allow: false, reason: `builder cannot modify kit/governance file "${relPath}"` };
   }
 
-  // Guard 4: Holdout Scenarios Guard (file tools — check both active worktree and main repo root)
+  // Guard 4: Holdout Scenarios Guard (only when FACTORY_ROLE=builder so checkers taking over a worktree can read holdouts)
   const holdouts = Array.isArray(config?.levels?.holdout) ? config.levels.holdout : [];
-  if (builder && holdouts.length > 0 && FILE_TOOLS.has(toolName) && targetNorm) {
+  if (explicitBuilder && holdouts.length > 0 && (FILE_TOOLS.has(toolName) || SEARCH_TOOLS.has(toolName)) && (targetNorm || rawFilePath)) {
     const candidates = [relPath, mainRelPath].filter((p) => p !== null).map((p) => p.toLowerCase());
     for (const h of holdouts) {
       const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
@@ -421,16 +445,17 @@ export function evaluate(event, options = {}) {
         return { allow: false, reason: `builder cannot access holdout scenario path "${rawFilePath}"` };
       }
       if (
-        (worktreeRoot && isInside(targetNorm, normalizePath(prefix, worktreeRoot, platform))) ||
-        (mainRepoRoot && isInside(targetNorm, normalizePath(prefix, mainRepoRoot, platform)))
+        targetNorm &&
+        ((worktreeRoot && isInside(targetNorm, normalizePath(prefix, worktreeRoot, platform))) ||
+          (mainRepoRoot && isInside(targetNorm, normalizePath(prefix, mainRepoRoot, platform))))
       ) {
         return { allow: false, reason: `builder cannot access holdout scenario path "${rawFilePath}"` };
       }
     }
   }
 
-  // Bash guards (Guards 2, 3, 4, 5)
-  if (toolName === "Bash" && typeof toolInput.command === "string" && toolInput.command.trim()) {
+  // Shell guards: Bash & PowerShell (Guards 2, 3, 4, 5)
+  if (SHELL_TOOLS.has(toolName) && typeof toolInput.command === "string" && toolInput.command.trim()) {
     const command = toolInput.command;
     const subcommands = splitCommands(command);
 
@@ -438,7 +463,7 @@ export function evaluate(event, options = {}) {
       const tokens = tokenize(sub);
       if (!tokens.length) continue;
 
-      // Guard 2: Secrets Guard (Bash)
+      // Guard 2: Secrets Guard (shell)
       const list = stripEnvPrefix(tokens);
       const cmd = commandBase(list[0]);
       if (SECRET_READ_CMDS.has(cmd)) {
@@ -446,23 +471,23 @@ export function evaluate(event, options = {}) {
           if (arg.startsWith("-")) continue;
           const cleanArg = arg.replace(/^<+/, "");
           if (isSecretFile(cleanArg, cleanArg, config)) {
-            return { allow: false, reason: `secret file access blocked in Bash command: "${cleanArg}"` };
+            return { allow: false, reason: `secret file access blocked in ${toolName} command: "${cleanArg}"` };
           }
         }
       }
       for (let i = 0; i < tokens.length; i++) {
         if (tokens[i] === "<" && tokens[i + 1] && isSecretFile(tokens[i + 1], tokens[i + 1], config)) {
-          return { allow: false, reason: `secret file redirection blocked in Bash command: "${tokens[i + 1]}"` };
+          return { allow: false, reason: `secret file redirection blocked in ${toolName} command: "${tokens[i + 1]}"` };
         }
         if (tokens[i].startsWith("<") && tokens[i].length > 1) {
           const target = tokens[i].slice(1);
           if (isSecretFile(target, target, config)) {
-            return { allow: false, reason: `secret file redirection blocked in Bash command: "${target}"` };
+            return { allow: false, reason: `secret file redirection blocked in ${toolName} command: "${target}"` };
           }
         }
       }
 
-      // Guard 3: Builder Boundary Guard (Bash)
+      // Guard 3: Builder Boundary Guard (shell)
       const gitCmd = parseGitCommand(tokens);
       if (builder && gitCmd) {
         if (gitCmd.sub === "push") return { allow: false, reason: "builder cannot run git push" };
@@ -472,30 +497,26 @@ export function evaluate(event, options = {}) {
         }
       }
 
-      // Guard 5: Lead Lock Guard (Bash)
+      // Guard 5: Lead Lock Guard (shell)
       if (isBatchMerge(tokens) || isProtectedPush(gitCmd, branch, config)) {
-        const activeLead = findActiveLead(env, config, mainRepoRoot, worktreeRoot);
-        if (activeLead) {
-          const currentSession = event.session_id || env.CLAUDE_CODE_SESSION_ID || "";
-          if (currentSession !== activeLead) {
-            return {
-              allow: false,
-              reason: `lead lock is held by session "${activeLead}"; current session "${currentSession || "none"}" cannot run merge or protected push`,
-            };
-          }
+        if (activeLead && currentSession !== activeLead) {
+          return {
+            allow: false,
+            reason: `lead lock is held by session "${activeLead}"; current session "${currentSession || "none"}" cannot run merge or protected push`,
+          };
         }
       }
     }
 
-    // Guard 4: Holdout Scenarios Guard (Bash)
-    if (builder && holdouts.length > 0) {
+    // Guard 4: Holdout Scenarios Guard (shell)
+    if (explicitBuilder && holdouts.length > 0) {
       const normalizedCmd = command.replaceAll("\\", "/");
       for (const h of holdouts) {
         const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
         if (!prefix) continue;
         const re = new RegExp(`(?:^|[\\s"'=:/(\\[])(?:\\.\\/)?${escapeRe(prefix)}(?:$|[/\\s"':)\\]])`, "i");
         if (re.test(normalizedCmd)) {
-          return { allow: false, reason: `builder cannot access holdout scenario path "${prefix}" in Bash` };
+          return { allow: false, reason: `builder cannot access holdout scenario path "${prefix}" in ${toolName}` };
         }
       }
     }
