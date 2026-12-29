@@ -143,6 +143,43 @@ function splitCommands(cmd) {
   return parts;
 }
 
+/** Extracts inner commands from $(...) and backtick `...` command substitutions so nested reads are checked too. */
+function extractSubshells(cmd) {
+  const found = [];
+  for (let i = 0; i < cmd.length; i++) {
+    if (cmd[i] === "$" && cmd[i + 1] === "(") {
+      let depth = 1;
+      let j = i + 2;
+      let quote = null;
+      while (j < cmd.length && depth > 0) {
+        const ch = cmd[j];
+        if (quote) {
+          if (ch === quote) quote = null;
+        } else if (ch === "'" || ch === '"') {
+          quote = ch;
+        } else if (ch === "(") {
+          depth++;
+        } else if (ch === ")") {
+          depth--;
+        }
+        j++;
+      }
+      if (depth === 0) {
+        const inner = cmd.slice(i + 2, j - 1).trim();
+        if (inner) found.push(...splitCommands(inner), ...extractSubshells(inner));
+      }
+    } else if (cmd[i] === "`") {
+      const end = cmd.indexOf("`", i + 1);
+      if (end > i + 1) {
+        const inner = cmd.slice(i + 1, end).trim();
+        if (inner) found.push(...splitCommands(inner));
+        i = end;
+      }
+    }
+  }
+  return found;
+}
+
 /** Tokenizes one subcommand preserving quotes boundaries without stripping Windows backslashes. */
 function tokenize(subcmd) {
   const tokens = [];
@@ -215,10 +252,10 @@ function isIntegrationBranch(branch, config, env) {
   return branch === "integration" || /(?:^|\/)integration(?:\/|$)/i.test(branch);
 }
 
-function isBuilderRole(worktreeRootNorm, branch, config, env, isLeadSession = false) {
+function isBuilderRole(worktreeRootNorm, branch, config, env, isLeadSession = false, isChecker = false) {
   const role = (env.FACTORY_ROLE || "").trim().toLowerCase();
   if (role === "builder") return true;
-  if (role === "lead" || role === "checker") return false;
+  if (role === "lead" || role === "checker" || isChecker) return false;
   if (isLeadSession) return false;
   const inWorktrees = /(?:^|\/)\.claude\/worktrees(?:\/|$)/i.test(worktreeRootNorm || "");
   return inWorktrees && !isIntegrationBranch(branch, config, env);
@@ -285,8 +322,10 @@ function findActiveLead(env, config, mainRepoRoot, worktreeRoot) {
     const direct = readLeadFromDir(base);
     if (direct) return direct;
     try {
-      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
+      const entries = fs.readdirSync(base, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .sort((a, b) => b.name.localeCompare(a.name)); // newest date-prefixed run folder first
+      for (const entry of entries) {
         const found = readLeadFromDir(path.join(base, entry.name));
         if (found) return found;
       }
@@ -385,10 +424,12 @@ export function evaluate(event, options = {}) {
   const worktreeNorm = worktreeRoot ? normalizePath(worktreeRoot, cwd, platform) : null;
   const mainRepoNorm = mainRepoRoot ? normalizePath(mainRepoRoot, cwd, platform) : null;
   const currentSession = event.session_id || env.CLAUDE_CODE_SESSION_ID || "";
+  const isSubagent = Boolean(event.agent_id && String(event.agent_id).trim());
+  const isChecker = /\bchecker\b/i.test(String(event.agent_type || ""));
   const activeLead = findActiveLead(env, config, mainRepoRoot, worktreeRoot);
-  const isLeadSession = Boolean(activeLead && currentSession && currentSession === activeLead);
-  const explicitBuilder = (env.FACTORY_ROLE || "").trim().toLowerCase() === "builder";
-  const builder = isBuilderRole(worktreeNorm, branch, config, env, isLeadSession);
+  // A subagent shares its parent lead's session_id, so any event carrying agent_id is NEVER the lead.
+  const isLeadSession = !isSubagent && Boolean(activeLead && currentSession && currentSession === activeLead);
+  const builder = isBuilderRole(worktreeNorm, branch, config, env, isLeadSession, isChecker);
 
   // Extract file path for file-based and search tools
   const rawFilePath = toolInput.file_path || toolInput.notebook_path || toolInput.path || "";
@@ -400,8 +441,12 @@ export function evaluate(event, options = {}) {
   if (WRITE_TOOLS.has(toolName) && targetNorm && worktreeNorm && !isInside(targetNorm, worktreeNorm)) {
     const runsFolder = config?.runsFolder || ".factory/runs";
     const allowedRoots = [];
-    if (mainRepoRoot) allowedRoots.push(normalizePath(runsFolder, mainRepoRoot, platform));
+    if (mainRepoRoot) {
+      allowedRoots.push(normalizePath(runsFolder, mainRepoRoot, platform));
+      allowedRoots.push(normalizePath(".scratch", mainRepoRoot, platform));
+    }
     allowedRoots.push(normalizePath(runsFolder, worktreeRoot, platform));
+    allowedRoots.push(normalizePath(path.join(os.tmpdir(), "claude"), cwd, platform));
     if (env.FACTORY_HANDBACK_PATH) allowedRoots.push(normalizePath(env.FACTORY_HANDBACK_PATH, cwd, platform));
     // Allow Claude Code's own user-level memory/config directory (~/.claude)
     const claudeHome = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
@@ -434,9 +479,9 @@ export function evaluate(event, options = {}) {
     return { allow: false, reason: `builder cannot modify kit/governance file "${relPath}"` };
   }
 
-  // Guard 4: Holdout Scenarios Guard (only when FACTORY_ROLE=builder so checkers taking over a worktree can read holdouts)
+  // Guard 4: Holdout Scenarios Guard (blocks builders; checkers exempt via FACTORY_ROLE=checker or agent_type)
   const holdouts = Array.isArray(config?.levels?.holdout) ? config.levels.holdout : [];
-  if (explicitBuilder && holdouts.length > 0 && (FILE_TOOLS.has(toolName) || SEARCH_TOOLS.has(toolName)) && (targetNorm || rawFilePath)) {
+  if (builder && holdouts.length > 0 && (FILE_TOOLS.has(toolName) || SEARCH_TOOLS.has(toolName)) && (targetNorm || rawFilePath)) {
     const candidates = [relPath, mainRelPath].filter((p) => p !== null).map((p) => p.toLowerCase());
     for (const h of holdouts) {
       const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
@@ -457,7 +502,7 @@ export function evaluate(event, options = {}) {
   // Shell guards: Bash & PowerShell (Guards 2, 3, 4, 5)
   if (SHELL_TOOLS.has(toolName) && typeof toolInput.command === "string" && toolInput.command.trim()) {
     const command = toolInput.command;
-    const subcommands = splitCommands(command);
+    const subcommands = [...splitCommands(command), ...extractSubshells(command)];
 
     for (const sub of subcommands) {
       const tokens = tokenize(sub);
@@ -499,6 +544,12 @@ export function evaluate(event, options = {}) {
 
       // Guard 5: Lead Lock Guard (shell)
       if (isBatchMerge(tokens) || isProtectedPush(gitCmd, branch, config)) {
+        if (isSubagent) {
+          return {
+            allow: false,
+            reason: `subagent "${event.agent_id}" cannot run merge or protected push (lead only)`,
+          };
+        }
         if (activeLead && currentSession !== activeLead) {
           return {
             allow: false,
@@ -509,7 +560,7 @@ export function evaluate(event, options = {}) {
     }
 
     // Guard 4: Holdout Scenarios Guard (shell)
-    if (explicitBuilder && holdouts.length > 0) {
+    if (builder && holdouts.length > 0) {
       const normalizedCmd = command.replaceAll("\\", "/");
       for (const h of holdouts) {
         const prefix = String(h).replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");

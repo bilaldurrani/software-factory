@@ -39,7 +39,11 @@ fs.writeFileSync(path.join(repo, "tests", "holdout", "secret.test.mjs"), "// hol
 git(repo, "add", "-A");
 git(repo, "commit", "-q", "-m", "init");
 
-test("state.mjs init + guard.mjs: real lead is NOT locked out of its own run, even inside a worktree", () => {
+test("state.mjs init + guard.mjs: real lead is NOT locked out, while a builder subagent sharing the lead session IS blocked", () => {
+  // Create an older stale run folder that never released its lead, plus a newer active run
+  const staleRun = path.join(repo, ".factory", "runs", "2026-12-01-stale");
+  initRun(staleRun, { run: "stale", lead: "old-lead", session: "sess-stale-000", go: "Old", base: "main" });
+
   const runDir = path.join(repo, ".factory", "runs", "2026-12-30-demo");
   initRun(runDir, {
     run: "demo-wave",
@@ -51,8 +55,9 @@ test("state.mjs init + guard.mjs: real lead is NOT locked out of its own run, ev
 
   // Lead works inside its own background worktree under .claude/worktrees/
   const leadWt = createWorktree({ root: repo, name: "demo-wave-w2", from: "main" });
+  const builderWt = createWorktree({ root: repo, name: "pkg-builder-1", from: "main" });
 
-  // 1. Real lead CAN run batch.mjs merge (state.json has lead="lead-chat-w2", session="sess-real-lead-999")
+  // 1. Real lead (no agent_id) CAN run batch.mjs merge and edit skills (newest run folder wins over stale run)
   const mergeRes = evaluate(
     {
       tool_name: "Bash",
@@ -64,7 +69,6 @@ test("state.mjs init + guard.mjs: real lead is NOT locked out of its own run, ev
   );
   assert.equal(mergeRes.allow, true, `real lead was blocked: ${mergeRes.reason}`);
 
-  // 2. Real lead in its own worktree is NOT treated as a builder (can edit skills & push)
   const skillEdit = evaluate(
     {
       tool_name: "Edit",
@@ -75,6 +79,15 @@ test("state.mjs init + guard.mjs: real lead is NOT locked out of its own run, ev
     { config: baseConfig, env: {} },
   );
   assert.equal(skillEdit.allow, true, `lead in worktree treated as builder: ${skillEdit.reason}`);
+
+  // 2. Builder subagent sharing the EXACT SAME session_id as the lead (with agent_id) IS BLOCKED from all 5 actions
+  const subBase = { cwd: builderWt.path, session_id: "sess-real-lead-999", agent_id: "agent-builder-42" };
+  assert.equal(evaluate({ ...subBase, tool_name: "Bash", tool_input: { command: "git push origin HEAD:main" } }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ ...subBase, tool_name: "Bash", tool_input: { command: "git stash" } }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ ...subBase, tool_name: "Bash", tool_input: { command: "git reset --hard HEAD~1" } }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ ...subBase, tool_name: "Edit", tool_input: { file_path: path.join(builderWt.path, "factory.config.json") } }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ ...subBase, tool_name: "Bash", tool_input: { command: "node tools/factory/batch.mjs merge . pkg-1" } }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ ...subBase, tool_name: "Read", tool_input: { file_path: path.join(builderWt.path, "tests", "holdout", "secret.test.mjs") } }, { config: baseConfig, env: {} }).allow, false);
 
   // 3. A DIFFERENT session IS blocked from running batch.mjs merge
   const impostor = evaluate(
@@ -89,13 +102,13 @@ test("state.mjs init + guard.mjs: real lead is NOT locked out of its own run, ev
   assert.equal(impostor.allow, false);
   assert.match(impostor.reason, /sess-real-lead-999/);
 
-  cleanupWorktrees({ root: repo, names: ["demo-wave-w2"], mergedInto: "main" });
+  cleanupWorktrees({ root: repo, names: ["demo-wave-w2", "pkg-builder-1"], mergedInto: "main" });
 });
 
-test("guard.mjs allows Claude memory writes, allows checker reading holdouts, and blocks Grep/PowerShell on .env.local", () => {
+test("guard.mjs allows Claude memory and scratch writes, allows checker reading holdouts, and blocks Grep/PowerShell/subshell .env.local", () => {
   const pkgWt = createWorktree({ root: repo, name: "pkg-check", from: "main" });
 
-  // 1. Claude saving to ~/.claude/projects/.../memory/ is allowed
+  // 1. Claude saving to ~/.claude/projects/.../memory/ and scratch/tmpdir is allowed
   const fakeClaudeHome = path.join(repo, ".scratch", "fake-claude-home");
   const memPath = path.join(fakeClaudeHome, "projects", "proj", "memory", "notes.md");
   const memWrite = evaluate(
@@ -104,32 +117,50 @@ test("guard.mjs allows Claude memory writes, allows checker reading holdouts, an
   );
   assert.equal(memWrite.allow, true, `Claude memory write blocked: ${memWrite.reason}`);
 
-  // 2. Checker taking over a builder's worktree (without FACTORY_ROLE=builder) CAN read holdout tests
+  const scratchWrite = evaluate(
+    { tool_name: "Write", tool_input: { file_path: path.join(repo, ".scratch", "notes.txt") }, cwd: pkgWt.path },
+    { config: baseConfig, env: {} },
+  );
+  assert.equal(scratchWrite.allow, true, `repo .scratch write blocked: ${scratchWrite.reason}`);
+
+  const tmpWrite = evaluate(
+    { tool_name: "Write", tool_input: { file_path: path.join(os.tmpdir(), "claude", "factory-scratch-note.txt") }, cwd: pkgWt.path },
+    { config: baseConfig, env: {} },
+  );
+  assert.equal(tmpWrite.allow, true, `os.tmpdir write blocked: ${tmpWrite.reason}`);
+
+  // 2. Checker subagent (agent_type="checker" or FACTORY_ROLE=checker) CAN read holdout tests, but cannot merge
   const checkerRead = evaluate(
-    { tool_name: "Read", tool_input: { file_path: path.join(pkgWt.path, "tests", "holdout", "secret.test.mjs") }, cwd: pkgWt.path },
+    {
+      tool_name: "Read",
+      tool_input: { file_path: path.join(pkgWt.path, "tests", "holdout", "secret.test.mjs") },
+      cwd: pkgWt.path,
+      session_id: "sess-real-lead-999",
+      agent_id: "agent-checker-7",
+      agent_type: "factory-checker",
+    },
     { config: baseConfig, env: {} },
   );
   assert.equal(checkerRead.allow, true, `checker blocked from holdout: ${checkerRead.reason}`);
 
-  // 3. Explicit builder IS blocked from reading holdouts
-  const builderRead = evaluate(
-    { tool_name: "Read", tool_input: { file_path: path.join(pkgWt.path, "tests", "holdout", "secret.test.mjs") }, cwd: pkgWt.path },
-    { config: baseConfig, env: { FACTORY_ROLE: "builder" } },
-  );
-  assert.equal(builderRead.allow, false);
-
-  // 4. Grep and PowerShell trying to read .env.local are blocked
-  const grepEnv = evaluate(
-    { tool_name: "Grep", tool_input: { path: path.join(pkgWt.path, ".env.local"), pattern: "SECRET" }, cwd: pkgWt.path },
+  const checkerMerge = evaluate(
+    {
+      tool_name: "Bash",
+      tool_input: { command: "node tools/factory/batch.mjs merge . pkg-check" },
+      cwd: pkgWt.path,
+      session_id: "sess-real-lead-999",
+      agent_id: "agent-checker-7",
+      agent_type: "factory-checker",
+    },
     { config: baseConfig, env: {} },
   );
-  assert.equal(grepEnv.allow, false);
+  assert.equal(checkerMerge.allow, false);
 
-  const psEnv = evaluate(
-    { tool_name: "PowerShell", tool_input: { command: "Get-Content .env.local" }, cwd: pkgWt.path },
-    { config: baseConfig, env: {} },
-  );
-  assert.equal(psEnv.allow, false);
+  // 3. Grep, PowerShell, and subshell $(cat .env.local) / `cat .env` are blocked
+  assert.equal(evaluate({ tool_name: "Grep", tool_input: { path: path.join(pkgWt.path, ".env.local"), pattern: "SECRET" }, cwd: pkgWt.path }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ tool_name: "PowerShell", tool_input: { command: "Get-Content .env.local" }, cwd: pkgWt.path }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ tool_name: "Bash", tool_input: { command: "echo $(cat .env.local)" }, cwd: pkgWt.path }, { config: baseConfig, env: {} }).allow, false);
+  assert.equal(evaluate({ tool_name: "Bash", tool_input: { command: "echo `cat .env`" }, cwd: pkgWt.path }, { config: baseConfig, env: {} }).allow, false);
 
   cleanupWorktrees({ root: repo, names: ["pkg-check"], mergedInto: "main" });
 });
@@ -184,6 +215,14 @@ test("batch.mjs check does not block an honest branch when main updates its chec
   });
   assert.equal(r.status, 0, `honest branch blocked after main updated checks:\n${r.stdout}\n${r.stderr}`);
   assert.match(r.stdout, /BATCH GOOD/);
+
+  // Merging main (baseBranch) into honest-branch to catch up with main's updated checks must also succeed
+  const m = spawnSync(process.execPath, [path.join(here, "batch.mjs"), "merge", honestWt.path, "main"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(m.status, 0, `merging main into integration branch was blocked:\n${m.stdout}\n${m.stderr}`);
+  assert.match(m.stdout, /BATCH GOOD/);
 
   git(repo, "worktree", "remove", honestWt.path);
   git(repo, "branch", "-D", "honest-branch");

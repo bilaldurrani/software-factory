@@ -118,12 +118,18 @@ export function install({ targetDir, preset = null, upgrade = false, log = conso
 
     if (!upgrade) {
       log(`SKIP (exists): ${rel}`);
+      if (rel === ".claude/settings.json") {
+        log(`HINT: .claude/settings.json already exists; to enable factory PreToolUse hooks, merge copy-into-your-repo/.claude/settings.json into it.`);
+      }
       kept++;
       continue;
     }
 
     if (!isKitOwned(rel)) {
       log(`KEEP (user): ${rel}`);
+      if (rel === ".claude/settings.json") {
+        log(`HINT: .claude/settings.json kept; to enable or update factory PreToolUse hooks, merge copy-into-your-repo/.claude/settings.json into it.`);
+      }
       kept++;
       continue;
     }

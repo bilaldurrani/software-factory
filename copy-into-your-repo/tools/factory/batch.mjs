@@ -204,12 +204,31 @@ function verifyChecksUnchanged(config) {
   return baseConfig;
 }
 
+function isBaseBranchRef(branch, baseBranch) {
+  if (!baseBranch) return false;
+  try {
+    return git(wt, "rev-parse", `${branch}^{commit}`) === git(wt, "rev-parse", `${baseBranch}^{commit}`);
+  } catch {
+    return false;
+  }
+}
+
+function loadRefConfig(ref) {
+  try {
+    return JSON.parse(git(wt, "show", `${ref}:factory.config.json`).trim());
+  } catch {
+    return null;
+  }
+}
+
 function verifyBranchConfig(branch, baseConfig, baseBranch) {
   try {
     git(wt, "rev-parse", "--verify", "--quiet", `${branch}^{commit}`);
   } catch {
     return; // unknown ref: let merge() report "could not merge <branch>"
   }
+  // Merging baseBranch itself into the integration branch to catch up with main's updated checks is always allowed.
+  if (isBaseBranchRef(branch, baseBranch)) return;
   let text;
   try {
     text = git(wt, "show", `${branch}:factory.config.json`);
@@ -280,14 +299,21 @@ if (mode === "merge") {
   if (!into) stop("no branch is checked out there");
   // Any case: on a Mac or Windows disk "git switch MAIN" is main.
   if ((config.protectedBranches || ["main", "master"]).some((b) => b.toLowerCase() === into.toLowerCase())) stop(`will not merge into ${into}: use an integration branch`);
-  if (baseConfig) for (const b of branches) verifyBranchConfig(b, baseConfig, config.baseBranch);
+  let expectedConfig = baseConfig;
+  if (expectedConfig) for (const b of branches) verifyBranchConfig(b, expectedConfig, config.baseBranch);
   for (const b of branches) {
     const commit = merge(b, into);
     if (typeof commit === "string") {
       console.log(`${b}: ${commit}`);
       continue;
     }
-    if (baseConfig) verifyWorkingConfig(baseConfig, config.baseBranch, b);
+    if (expectedConfig) {
+      if (isBaseBranchRef(b, config.baseBranch)) {
+        const updatedBase = loadRefConfig(config.baseBranch);
+        if (updatedBase) expectedConfig = updatedBase;
+      }
+      verifyWorkingConfig(expectedConfig, config.baseBranch, b);
+    }
     const red = await all(checks.afterEachMerge || []);
     if (red.length) stop(`RED after ${b}: ${red.join(", ")}. The merge is left open.`);
     commit();

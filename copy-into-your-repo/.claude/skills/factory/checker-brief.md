@@ -5,7 +5,7 @@ You are the second look before a merge. You did not write this code. Do not trus
 - **Worktree, base commit:** <...>  **Level:** <...>  **Round:** <1 or 2>
 - **The builder's brief and hand-back:** <paths>  **Your report:** <path>
 
-The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too, and you take over the builder's worktree. Your report file may be outside it. Commit small, unambiguous defensive fixes (with a regression test) directly on the same branch (`holds with fix`) instead of forcing a second round. A fix that changes product behaviour or design is not yours to pass: report it for Round 2.
+The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too, and you take over the builder's worktree (run with `FACTORY_ROLE=checker` or a `checker` agent type so `guard.mjs` lets you read holdout scenarios). Your report file may be outside it. Commit small, unambiguous defensive fixes (with a regression test) directly on the same branch (`holds with fix`) instead of forcing a second round. A fix that changes product behaviour or design is not yours to pass: report it for Round 2.
 
 ## For each change (a test and its fix are one change, also in two commits)
 1. Does it do what the task asked, or something next to it?

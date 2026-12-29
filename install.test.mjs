@@ -116,6 +116,7 @@ test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.con
   }
 
   assert.match(res.stdout, /1 added, 3 updated, \d+ kept/);
+  assert.match(res.stdout, /HINT: \.claude\/settings\.json/);
 });
 
 test("CLI rejects missing target, unknown preset, and unknown flag", (t) => {
