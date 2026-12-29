@@ -12,9 +12,24 @@ const USAGE = `usage: node tools/factory/wt.mjs create <name> --from <ref> [--ro
 
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+function real(p) {
+  let out = path.resolve(p);
+  try {
+    out = fs.realpathSync.native(out);
+  } catch {
+    // Not on disk yet: keep resolved path.
+  }
+  return process.platform === "win32" ? out.toLowerCase() : out;
+}
+
 export function mainCheckout(cwd) {
   const common = path.resolve(cwd, git(cwd, "rev-parse", "--git-common-dir"));
-  return path.dirname(common);
+  const dir = path.dirname(common);
+  try {
+    return fs.realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
 }
 
 export function worktreePath(root, name) {
@@ -65,8 +80,7 @@ export function createWorktree({ root, name, from }) {
 export function listWorktrees({ root }) {
   const mainRoot = mainCheckout(root);
   const wtBase = path.join(mainRoot, ".claude", "worktrees");
-  const norm = (p) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
-  const baseNorm = norm(wtBase) + path.sep;
+  const baseNorm = real(wtBase) + path.sep;
   const raw = git(mainRoot, "worktree", "list", "--porcelain");
   const entries = [];
   let cur = null;
@@ -83,7 +97,7 @@ export function listWorktrees({ root }) {
   if (cur) entries.push(cur);
 
   return entries
-    .filter((e) => norm(e.path).startsWith(baseNorm))
+    .filter((e) => real(e.path).startsWith(baseNorm))
     .map((e) => ({
       ...e,
       name: path.basename(e.path),
