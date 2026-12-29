@@ -35,7 +35,7 @@ test("first-time install copies the kit into a new directory", (t) => {
   assert.ok(fs.existsSync(path.join(target, "tools", "factory", "batch.mjs")));
   assert.ok(fs.existsSync(path.join(target, "tools", "factory", "guard.mjs")));
   assert.ok(fs.existsSync(path.join(target, "tools", "factory", "state.mjs")));
-  assert.ok(fs.existsSync(path.join(target, ".claude", "settings.json")));
+  assert.ok(!fs.existsSync(path.join(target, ".claude", "settings.json")), "the guard is opt-in: the installer adds no hook");
   assert.ok(fs.existsSync(path.join(target, ".claude", "rules", "factory-words.md")));
   assert.ok(fs.existsSync(path.join(target, ".claude", "skills", "factory", "SKILL.md")));
 
@@ -73,7 +73,7 @@ test("install without --upgrade never overwrites existing files and skips preset
   assert.equal(fs.readFileSync(path.join(target, "tools", "factory", "batch.mjs"), "utf8"), "// custom batch\n");
   // Missing files are still copied.
   assert.ok(fs.existsSync(path.join(target, "tools", "factory", "guard.mjs")));
-  assert.ok(fs.existsSync(path.join(target, ".claude", "settings.json")));
+  assert.ok(!fs.existsSync(path.join(target, ".claude", "settings.json")), "the guard is opt-in: the installer adds no hook");
 });
 
 test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.config.json", (t) => {
@@ -116,7 +116,6 @@ test("--upgrade updates kit-owned files and preserves FACTORY.md and factory.con
   }
 
   assert.match(res.stdout, /1 added, 3 updated, \d+ kept/);
-  assert.match(res.stdout, /HINT: \.claude\/settings\.json/);
 });
 
 test("CLI rejects missing target, unknown preset, and unknown flag", (t) => {

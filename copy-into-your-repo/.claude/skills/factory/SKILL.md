@@ -56,7 +56,7 @@ Track run state with `tools/factory/state.mjs`:
 
 **Only one orchestrator may merge.** The first line of `RESUME.md` says which: `Lead: <chat name> (session <id>) since <time>`. Your session id is in `CLAUDE_CODE_SESSION_ID`. Look for another lead before you write yours (`claude agents --json --all --cwd <project>`, and the `Lead:` lines in the other run folders). Read the line again before every merge, push and production step. It does not name you: do none of them. At the end release it with `state.mjs lead <runDir> --lead none`.
 
-**Automatic guardrails (`.claude/settings.json`):** Claude Code runs `node tools/factory/guard.mjs` as a `PreToolUse` hook on `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, and `Bash`. It blocks five classes of mistakes before they happen: writes outside the active worktree, reading or writing secret files (`.env`, `*.pem`, `*.key`, and `secrets` in `factory.config.json`), builders editing kit/governance files or running `git merge`/`git push`/`git stash`, builders reading `levels.holdout` test paths, and merging when another lead holds the lock.
+**The guard is off by default.** `tools/factory/guard.mjs` is an experimental hook, and nothing here relies on it: the rules in the briefs hold with or without it. If the project's `.claude/settings.json` names it and it stops a builder from writing in its own worktree, say so to the owner; do not work around it.
 
 **Names show the family,** because nothing else links a chat to the one that started it: `<run>` for the first, `<run>-w2`, `<run>-w3` after each handover. Small letters, digits and dashes; the chat and its worktree have the name, and the run folder ends in it.
 
@@ -86,7 +86,7 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 | Medium | Everything not listed | Automatic and a full check; a walk when a screen changed |
 | High | Money, access, sign-in, migrations, deleting data, `levels.high`, or any modified/deleted file in `levels.highTests` | The same, with planted faults |
 
-A changed or deleted test, the gate's own tools and the files agents obey are never low. Modifying or deleting a test listed in `levels.highTests` makes the package high (adding a new test file follows normal rules). Paths listed in `levels.holdout` are hidden from builders by `guard.mjs` so checkers can run independent holdout scenarios. A change to the gate or the rules is a package of its own.
+A changed or deleted test, the gate's own tools and the files agents obey are never low. Modifying or deleting a test listed in `levels.highTests` makes the package high (adding a new test file follows normal rules). `levels.holdout` lists scenarios meant for checkers only. Only the experimental guard reads that list, so do not count on builders not having seen them. A change to the gate or the rules is a package of its own.
 
 **One in five:** number low packages in the order they come back, before reading them. `node tools/factory/level.mjs --pick <N>` says which get the full check. Do not tell the builder.
 

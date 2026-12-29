@@ -1,4 +1,4 @@
-// Tests for guard.mjs (PreToolUse hook) and .claude/settings.json.
+// Tests for guard.mjs (an opt-in PreToolUse hook) and guard-settings.example.json.
 // Run: node --test tools/factory/guard.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { evaluate } from "./guard.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const guardScript = path.join(here, "guard.mjs");
-const settingsFile = path.resolve(here, "..", "..", ".claude", "settings.json");
+const settingsFile = path.join(here, "guard-settings.example.json");
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "factory-guard-test-"));
 after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
@@ -386,7 +386,7 @@ describe("Guard 5: Lead Lock Guard", () => {
   });
 });
 
-describe("CLI end-to-end and .claude/settings.json", () => {
+describe("CLI end-to-end and guard-settings.example.json", () => {
   test("CLI exits 0 on allowed event and exits 2 with BLOCKED: on stderr for blocked event", () => {
     const ok = spawnSync(process.execPath, [guardScript], {
       input: JSON.stringify({ tool_name: "Read", tool_input: { file_path: path.join(mainRepo, "src", "app.js") }, cwd: mainRepo }),
@@ -405,7 +405,7 @@ describe("CLI end-to-end and .claude/settings.json", () => {
     assert.match(blocked.stderr, /^BLOCKED: /);
   });
 
-  test(".claude/settings.json wires PreToolUse hook to guard.mjs", () => {
+  test("guard-settings.example.json wires the PreToolUse hook to guard.mjs", () => {
     const raw = fs.readFileSync(settingsFile, "utf8");
     const settings = JSON.parse(raw);
     const rules = settings?.hooks?.PreToolUse;

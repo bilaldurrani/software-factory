@@ -1,4 +1,5 @@
-// Deterministic Claude Code PreToolUse hook enforcing factory safety boundaries.
+// EXPERIMENTAL, off by default: a Claude Code PreToolUse hook for the factory's safety boundaries.
+// Switch it on by copying the hooks of guard-settings.example.json into .claude/settings.json. Known limits: README.md, "The guard".
 // Protocol: reads JSON on stdin; exits 0 to allow, exits 2 with "BLOCKED: <reason>" on stderr to deny.
 import fs from "node:fs";
 import os from "node:os";

@@ -12,7 +12,7 @@ export const PRESETS = Object.freeze(["typescript-node", "python", "go", "java-g
 const PRESET_SET = new Set(PRESETS);
 
 const KIT_OWNED_PREFIXES = ["tools/factory/", ".claude/rules/", ".claude/skills/"];
-const USER_OWNED_FILES = new Set(["FACTORY.md", "factory.config.json", ".claude/settings.json"]);
+const USER_OWNED_FILES = new Set(["FACTORY.md", "factory.config.json"]);
 
 const USAGE = `usage: node install.mjs <targetDir> [--preset ${PRESETS.join("|")}] [--upgrade]`;
 
@@ -118,18 +118,12 @@ export function install({ targetDir, preset = null, upgrade = false, log = conso
 
     if (!upgrade) {
       log(`SKIP (exists): ${rel}`);
-      if (rel === ".claude/settings.json") {
-        log(`HINT: .claude/settings.json already exists; to enable factory PreToolUse hooks, merge copy-into-your-repo/.claude/settings.json into it.`);
-      }
       kept++;
       continue;
     }
 
     if (!isKitOwned(rel)) {
       log(`KEEP (user): ${rel}`);
-      if (rel === ".claude/settings.json") {
-        log(`HINT: .claude/settings.json kept; to enable or update factory PreToolUse hooks, merge copy-into-your-repo/.claude/settings.json into it.`);
-      }
       kept++;
       continue;
     }

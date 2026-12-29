@@ -4,7 +4,7 @@
 
 **Many AI agents build. One leads. Another one checks. You say go, and are asked again only for what is risky.**
 
-A tool-agnostic core (`tools/factory/`) that works with any coding agent (Claude Code, Cursor, Codex, Antigravity), plus a turnkey Claude Code adapter (`.claude/` skills, rules, and `PreToolUse` hooks).<br>
+A tool-agnostic core (`tools/factory/`) that works with any coding agent (Claude Code, Cursor, Codex, Antigravity), plus a turnkey Claude Code adapter (`.claude/` skills and rules).<br>
 Any language. No dependencies beyond git and Node 20. MIT licensed.
 
 [The route](#the-route) · [Quick start](#quick-start) · [The skills](#the-skills) · [The scripts](#the-scripts) · [Real run receipts](docs/EXAMPLE-RUN.md) · [No spec?](docs/NO-SPEC.md) · [Why it works](docs/WHY.md) · [All flows](docs/FLOWS.md)
@@ -60,7 +60,7 @@ node software-factory/install.mjs your-project --preset typescript-node
 
 Available presets: `typescript-node`, `python`, `go`, `java-gradle` (stored in `presets/`). Omit `--preset` to copy the default `factory.config.json`.
 
-The installer copies `FACTORY.md`, `factory.config.json`, `tools/factory/`, and `.claude/` (skills, rules, and `settings.json` hooks). On a first install it never overwrites existing files.
+The installer copies `FACTORY.md`, `factory.config.json`, `tools/factory/`, and `.claude/` (skills and rules). It never touches your `.claude/settings.json`. On a first install it never overwrites existing files.
 
 To pull later kit updates without touching your project's `FACTORY.md` or `factory.config.json`:
 
@@ -76,7 +76,7 @@ Then, in Claude Code, inside your project:
 | 2 | `/factory` | It looks at your open work, suggests how to run it and asks **"Go?"** It starts nothing by itself |
 | 3 | `go` | Make the first run small: three packages, one of them high risk |
 
-Using Cursor, Codex, Antigravity, or another coding agent? The core scripts in `tools/factory/` (`level.mjs`, `batch.mjs`, `slot.mjs`, `guard.mjs`, `state.mjs`, `config.mjs`) are plain Node 20 CLIs with no Claude Code dependency.
+Using Cursor, Codex, Antigravity, or another coding agent? The core scripts in `tools/factory/` (`level.mjs`, `batch.mjs`, `slot.mjs`, `state.mjs`, `wt.mjs`, `config.mjs`) are plain Node 20 CLIs with no Claude Code dependency.
 
 ## No spec? Find it in rounds
 
@@ -132,7 +132,7 @@ Three short rule files load by themselves: code and words in every Claude Code s
 | [Words](copy-into-your-repo/.claude/rules/factory-words.md) | Plain, once, no advertising, no claim without a source |
 | [Screens](copy-into-your-repo/.claude/rules/factory-screens.md) | Your own components, every state, phone first, no decoration that says nothing |
 
-Rules alone are advice, so three things hold them: `guard.mjs` blocks forbidden actions before a tool runs, the checker reads every diff for lines the task did not need, and setup proposes checks that count what a tool can see. Your own rules win where they differ.
+Rules alone are advice, so two things hold them: the checker reads every diff for lines the task did not need, and setup proposes checks that count what a tool can see. Your own rules win where they differ.
 
 ## Who does what
 
@@ -180,7 +180,7 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 | [`level.mjs`](copy-into-your-repo/tools/factory/level.mjs) | Works out low, medium or high from the changed files (`high`, `highTests`, `low`, `neverLow`, `newTests`). Reads its lists from the base commit, so a branch cannot lower its own level |
 | [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch and stops at a conflict. Runs every check to the end with timeouts, dependencies (`requires`), parallel non-heavy steps, and tamper detection on `factory.config.json`. Never pushes |
 | [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine that shares its temp folder |
-| [`guard.mjs`](copy-into-your-repo/tools/factory/guard.mjs) | Claude Code `PreToolUse` hook (`.claude/settings.json`) enforcing worktree, secrets, builder governance, holdout test, and lead-lock boundaries |
+| [`guard.mjs`](copy-into-your-repo/tools/factory/guard.mjs) | **Experimental, off by default.** A Claude Code hook that stops an agent before a forbidden action. [How to try it](#the-guard-experimental) |
 | [`state.mjs`](copy-into-your-repo/tools/factory/state.mjs) | Tracks structured run state (`state.json`, `events.jsonl`) and generates deterministic `RESUME.md` handover snapshots from state and git |
 | [`wt.mjs`](copy-into-your-repo/tools/factory/wt.mjs) | Creates `--no-track` package worktrees, lists clean/dirty status, and safely removes only clean, merged worktrees and branches |
 | [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` from a commit or working folder |
@@ -189,6 +189,16 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 node --test install.test.mjs
 node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/tools/factory/batch.test.mjs copy-into-your-repo/tools/factory/level-slot.test.mjs copy-into-your-repo/tools/factory/guard.test.mjs copy-into-your-repo/tools/factory/state.test.mjs copy-into-your-repo/tools/factory/wt.test.mjs
 ```
+
+## The guard (experimental)
+
+`guard.mjs` can stop an agent before it reads a secret file, pushes, or merges while another chat leads. It is **off** until you switch it on, because it does not yet fit how this kit starts builders:
+
+- **After a handover it can stop builders from writing their own code.** It judges an agent by the folder of the chat that started it, not by the builder's own worktree.
+- **Under the first lead it holds builders back only in part,** for the same reason.
+- **It is a safety net, not a lock.** Some ways of reading a secret file get past it.
+
+To try it, copy the `hooks` part of [`guard-settings.example.json`](copy-into-your-repo/tools/factory/guard-settings.example.json) into your project's `.claude/settings.json`. To switch it off, take it out again.
 
 ## Real run receipts
 

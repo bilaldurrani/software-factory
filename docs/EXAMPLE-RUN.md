@@ -31,6 +31,8 @@ Every builder handed back a branch where its own test suite was 100% green. The 
    `state.mjs snapshot --repo` crashed in `inspectGit` when pointed at a repository with an unborn `HEAD` (0 commits).
    **Fix:** Round 2 (`bc61d0e`) handled unborn `HEAD` cleanly and added a regression test.
 
+**What this run missed:** later reviews ran the guard together with the other scripts, the way a real run does, and found that it locked out the real lead and could stop builders after a handover. Each package had been tested alone. So the guard now ships switched off, and the checker's brief asks for one test through both packages when they depend on each other.
+
 ## Merged gate result
 
 - **Merges:** 4 / 4 branches merged onto `v2-hardening` with zero conflicts.
