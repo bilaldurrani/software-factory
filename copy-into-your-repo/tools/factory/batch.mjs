@@ -1,8 +1,10 @@
 // Merges a batch of finished packages, then runs every check to the end, so one run shows every fault.
-//   node tools/factory/batch.mjs merge <integration worktree> <branch>... [--trailer "Co-Authored-By: ..."] [--allow-config-change]
+//   node tools/factory/batch.mjs merge <integration worktree> <branch>... [--run <run folder>] [--trailer "Co-Authored-By: ..."] [--allow-config-change]
 //   node tools/factory/batch.mjs check <integration worktree> [--allow-config-change]
 //   node tools/factory/batch.mjs gate  <integration worktree> [--allow-config-change]
-// merge: each branch gets its own merge commit. A conflict, or a red "afterEachMerge" check, stops the batch with that merge left open:
+// merge: first reads the check result of every branch in the run ("state.mjs verdict"). One without a good result, or changed after its check:
+//        nothing is merged. A package that is low by its files needs none. --run names the run; without it the runs that have a lead are searched.
+//        Then each branch gets its own merge commit. A conflict, or a red "afterEachMerge" check, stops the batch with that merge left open:
 //        resolve it, commit, and run again with the branches that are left. After the last merge every "batch" check runs.
 // check: merges nothing, runs every "batch" check: after a change by hand.
 // gate:  merges nothing, runs every "gate" check.
@@ -13,11 +15,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { git, loadConfig } from "./config.mjs";
+import { git, loadConfig, runFolders } from "./config.mjs";
+import { levelOf } from "./level.mjs";
 import { acquire } from "./slot.mjs";
+import { branchOf, mayMerge, readState, STATE_FILE, tipOf } from "./state.mjs";
+import { mainCheckout } from "./wt.mjs";
 
 const DEFAULT_TIMEOUT_SECONDS = 600;
-const USAGE = `usage: node tools/factory/batch.mjs merge <integration worktree> <branch>... [--trailer "..."] [--allow-config-change]
+const USAGE = `usage: node tools/factory/batch.mjs merge <integration worktree> <branch>... [--run <run folder>] [--trailer "..."] [--allow-config-change]
        node tools/factory/batch.mjs check|gate <integration worktree> [--allow-config-change]`;
 const end = (code) => {
   console.log(`END ${code}`);
@@ -34,13 +39,15 @@ process.on("uncaughtException", (e) => stop(`STOPPED: ${(e.stderr || "").toStrin
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--trailer");
 const trailer = at < 0 ? "" : argv.splice(at, 2)[1];
+const runAt = argv.indexOf("--run");
+const runNamed = runAt < 0 ? null : argv.splice(runAt, 2)[1];
 let allowConfigChange = false;
 for (let i; (i = argv.indexOf("--allow-config-change")) >= 0; ) {
   allowConfigChange = true;
   argv.splice(i, 1);
 }
 const [mode, folder, ...branches] = argv;
-if (!["merge", "check", "gate"].includes(mode) || !folder || (mode === "merge") !== branches.length > 0 || branches.some((b) => b.startsWith("-")) || trailer === undefined) {
+if (!["merge", "check", "gate"].includes(mode) || !folder || (mode === "merge") !== branches.length > 0 || branches.some((b) => b.startsWith("-")) || trailer === undefined || runNamed === undefined || (runNamed && mode !== "merge")) {
   console.error(USAGE);
   end(2);
 }
@@ -256,6 +263,36 @@ function verifyWorkingConfig(baseConfig, baseBranch, branch) {
   assertConfigMatchesBase(mergedConfig, baseConfig, baseBranch, `after merging ${branch}`);
 }
 
+/** Nothing is merged unless every branch has a good check on the commit it has now. */
+function verifyChecked(names, config) {
+  const inRun = (dir) => fs.existsSync(path.join(dir, STATE_FILE));
+  if (runNamed && !inRun(runNamed)) stop(`no ${STATE_FILE} in ${runNamed}`);
+  const folders = runNamed ? [path.resolve(runNamed)] : runFolders(mainCheckout(wt), wt, config.runsFolder).filter(inRun);
+  const runs = folders.map(readState).filter((s) => runNamed || s.lead);
+  const ready = [], held = [];
+  for (const branch of names) {
+    if (isBaseBranchRef(branch, config.baseBranch)) continue;
+    const pkg = runs.flatMap((s) => Object.values(s.packages)).find((p) => branchOf(p) === branch);
+    if (!pkg && !runNamed) {
+      console.log(`NOTE   ${branch}  belongs to no run with a lead: nobody looked for its check`);
+      continue;
+    }
+    let tip;
+    try {
+      tip = tipOf(wt, branch);
+    } catch {
+      stop(`could not merge ${branch}: no such branch`);
+    }
+    if (git(wt, "merge-base", tip, "HEAD") === tip) continue; // already in: merge() says so
+    const { ok, why } = !pkg
+      ? { ok: false, why: "is not a package of this run" }
+      : mayMerge(pkg, tip, pkg.check ? null : levelOf(wt, "HEAD", branch).level);
+    console.log(`${ok ? "READY" : "STOP "}  ${branch}  ${why}`);
+    (ok ? ready : held).push(branch);
+  }
+  if (held.length) stop(`NOTHING MERGED: ${held.length} not ready.${ready.length ? ` Run again with: ${ready.join(" ")}` : ""}`);
+}
+
 function merge(branch, into) {
   const r = spawnSync("git", ["merge", "--no-ff", "--no-commit", branch], { cwd: wt, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
   if (/Already up to date/.test(r.stdout)) return "already in";
@@ -299,6 +336,7 @@ if (mode === "merge") {
   if (!into) stop("no branch is checked out there");
   // Any case: on a Mac or Windows disk "git switch MAIN" is main.
   if ((config.protectedBranches || ["main", "master"]).some((b) => b.toLowerCase() === into.toLowerCase())) stop(`will not merge into ${into}: use an integration branch`);
+  verifyChecked(branches, config);
   let expectedConfig = baseConfig;
   if (expectedConfig) for (const b of branches) verifyBranchConfig(b, expectedConfig, config.baseBranch);
   for (const b of branches) {

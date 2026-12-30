@@ -1,6 +1,8 @@
-// Structured run state (state.json + append-only events.jsonl) and deterministic RESUME.md snapshots.
+// Structured run state (state.json, checks/<package>.json, append-only events.jsonl) and deterministic RESUME.md snapshots.
 //   node tools/factory/state.mjs init <runDir> --run <name> --lead <lead> --session <id> --go "<text>" [--base <branch>]
-//   node tools/factory/state.mjs package <runDir> <pkgName> --status <planned|building|checking|merged|sent-back|dropped> [--branch <bName>] [--level <low|medium|high>] [--round <N>] [--faults-caught <N>] [--faults-missed <N>] [--note "<text>"]
+//   node tools/factory/state.mjs package <runDir> <pkgName> --status <planned|building|checking|merged|sent-back|dropped> [--branch <bName>] [--level <low|medium|high>] [--round <N>] [--note "<text>"]
+//   node tools/factory/state.mjs verdict <runDir> <pkgName> --result <holds|holds-with-fix|partly|revert|needs-owner> [--faults-caught <N> --faults-missed <N>] [--report <file>] [--note "<text>"]
+//        the checker records its result; the commit and the time are filled in here. "batch.mjs merge" reads it.
 //   node tools/factory/state.mjs lead <runDir> --lead <lead|none> [--session <id>]
 //   node tools/factory/state.mjs snapshot <runDir> [--repo <cwd>]
 //   node tools/factory/state.mjs summary <runDir>
@@ -12,15 +14,20 @@ import { git, isEntry } from "./config.mjs";
 export const STATE_FILE = "state.json";
 export const EVENTS_FILE = "events.jsonl";
 export const RESUME_FILE = "RESUME.md";
+export const CHECKS_FOLDER = "checks";
 export const STATUSES = Object.freeze(["planned", "building", "checking", "merged", "sent-back", "dropped"]);
 export const LEVELS = Object.freeze(["low", "medium", "high"]);
+export const RESULTS = Object.freeze(["holds", "holds-with-fix", "partly", "revert", "needs-owner"]);
+/** Only these may be merged. */
+export const GOOD_RESULTS = Object.freeze(["holds", "holds-with-fix"]);
 
 const STATUS_SET = new Set(STATUSES);
 const LEVEL_SET = new Set(LEVELS);
 
 const USAGE = `usage:
   node tools/factory/state.mjs init <runDir> --run <name> --lead <lead> --session <id> --go "<text>" [--base <branch>]
-  node tools/factory/state.mjs package <runDir> <pkgName> --status <status> [--branch <bName>] [--level <low|medium|high>] [--round <N>] [--faults-caught <N>] [--faults-missed <N>] [--note "<text>"]
+  node tools/factory/state.mjs package <runDir> <pkgName> --status <status> [--branch <bName>] [--level <low|medium|high>] [--round <N>] [--note "<text>"]
+  node tools/factory/state.mjs verdict <runDir> <pkgName> --result <holds|holds-with-fix|partly|revert|needs-owner> [--faults-caught <N> --faults-missed <N>] [--report <file>] [--note "<text>"]
   node tools/factory/state.mjs lead <runDir> --lead <lead|none> [--session <id>]
   node tools/factory/state.mjs snapshot <runDir> [--repo <cwd>]
   node tools/factory/state.mjs summary <runDir>`;
@@ -85,15 +92,35 @@ function elapsedMinutes(startIso, endIso) {
   return ms / 60_000;
 }
 
-export function readState(runDir) {
-  const file = path.join(runDir, STATE_FILE);
-  if (!fs.existsSync(file)) throw new Error(`no ${STATE_FILE} in ${runDir}: run init first`);
+function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (err) {
-    throw new Error(`${STATE_FILE} in ${runDir} is not valid JSON: ${err.message}`);
+    throw new Error(`${path.basename(file)} in ${path.dirname(file)} is not valid JSON: ${err.message}`);
   }
 }
+
+/** Each check has a file of its own: checkers finish at the same moment, and in one shared file the last would wipe out the others. */
+const checkFile = (runDir, pkgName) => path.join(runDir, CHECKS_FOLDER, `${encodeURIComponent(pkgName)}.json`);
+
+export function readState(runDir) {
+  const file = path.join(runDir, STATE_FILE);
+  if (!fs.existsSync(file)) throw new Error(`no ${STATE_FILE} in ${runDir}: run init first`);
+  const state = readJson(file);
+  for (const pkg of Object.values(state.packages)) {
+    const recorded = checkFile(runDir, pkg.name);
+    pkg.check = fs.existsSync(recorded) ? readJson(recorded) : null;
+  }
+  return state;
+}
+
+function writeState(runDir, state) {
+  const packages = Object.fromEntries(Object.entries(state.packages).map(([name, { check, ...pkg }]) => [name, pkg]));
+  writeAtomic(path.join(runDir, STATE_FILE), `${JSON.stringify({ ...state, packages }, null, 2)}\n`);
+}
+
+export const branchOf = (pkg) => pkg.branch ?? pkg.name;
+export const tipOf = (repo, branch) => git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`);
 
 export function readEvents(runDir) {
   const file = path.join(runDir, EVENTS_FILE);
@@ -136,7 +163,7 @@ export function initRun(runDir, { run, lead, session, go, base = null, now } = {
     packages: {},
   };
 
-  writeAtomic(statePath, `${JSON.stringify(state, null, 2)}\n`);
+  writeState(runDir, state);
   appendEvent(runDir, {
     ts,
     type: "init",
@@ -161,8 +188,6 @@ export function updatePackage(runDir, pkgName, opts = {}) {
   }
 
   const rounds = opts.round !== undefined ? parseNonNegInt(opts.round, "round") : undefined;
-  const faultsCaught = opts.faultsCaught !== undefined ? parseNonNegInt(opts.faultsCaught, "faults-caught") : undefined;
-  const faultsMissed = opts.faultsMissed !== undefined ? parseNonNegInt(opts.faultsMissed, "faults-missed") : undefined;
 
   const ts = isoNow(opts.now);
   const existing = state.packages[name];
@@ -174,8 +199,6 @@ export function updatePackage(runDir, pkgName, opts = {}) {
     branch: opts.branch !== undefined ? opts.branch : existing?.branch ?? null,
     level: opts.level !== undefined ? opts.level : existing?.level ?? null,
     rounds: rounds !== undefined ? rounds : existing?.rounds ?? 0,
-    faultsCaught: faultsCaught !== undefined ? faultsCaught : existing?.faultsCaught ?? 0,
-    faultsMissed: faultsMissed !== undefined ? faultsMissed : existing?.faultsMissed ?? 0,
     note: opts.note !== undefined ? opts.note : existing?.note ?? null,
     startedAt: existing?.startedAt ?? ts,
     updatedAt: ts,
@@ -184,18 +207,68 @@ export function updatePackage(runDir, pkgName, opts = {}) {
 
   state.packages[name] = updated;
   state.updatedAt = ts;
-  writeAtomic(path.join(runDir, STATE_FILE), `${JSON.stringify(state, null, 2)}\n`);
+  writeState(runDir, state);
 
   const event = { ts, type: "package", package: name, status: updated.status };
   if (opts.branch !== undefined) event.branch = updated.branch;
   if (opts.level !== undefined) event.level = updated.level;
   if (rounds !== undefined) event.rounds = updated.rounds;
-  if (faultsCaught !== undefined) event.faultsCaught = updated.faultsCaught;
-  if (faultsMissed !== undefined) event.faultsMissed = updated.faultsMissed;
   if (opts.note !== undefined) event.note = updated.note;
   appendEvent(runDir, event);
 
   return updated;
+}
+
+/** The checker's result, tied to the commit it saw. The runDir lies in the project, so git is asked there unless a repo is named. */
+export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMissed, report, note, repo = runDir, now } = {}) {
+  const name = requireNonEmpty(pkgName, "package name");
+  const pkg = readState(runDir).packages[name];
+  if (!pkg) throw new Error(`no package "${name}" in ${runDir}: the orchestrator records it first`);
+  if (pkg.status === "merged" || pkg.status === "dropped") throw new Error(`package "${name}" is already ${pkg.status}`);
+  if (!RESULTS.includes(result)) throw new Error(`invalid result "${result}": expected one of ${RESULTS.join(", ")}`);
+  if ((faultsCaught === undefined) !== (faultsMissed === undefined)) throw new Error("give both --faults-caught and --faults-missed, or neither");
+
+  const reportFile = path.resolve(runDir, report ?? path.join("handbacks", `check-${name}.md`));
+  if (!fs.existsSync(reportFile) || !fs.readFileSync(reportFile, "utf8").trim()) throw new Error(`no report in ${reportFile}: write it first, or name it with --report`);
+
+  const branch = branchOf(pkg);
+  let commit;
+  try {
+    commit = tipOf(repo, branch);
+  } catch {
+    throw new Error(`no branch "${branch}" in the repository of ${repo}`);
+  }
+  const worktree = parseWorktrees(git(repo, "worktree", "list", "--porcelain")).find((w) => w.branch === branch);
+  if (worktree && git(worktree.path, "status", "--porcelain")) throw new Error(`${worktree.path} has changes that are not committed: the result would be for other code`);
+
+  const ts = isoNow(now);
+  const check = {
+    package: name,
+    result,
+    commit,
+    faultsCaught: faultsCaught === undefined ? null : parseNonNegInt(faultsCaught, "faults-caught"),
+    faultsMissed: faultsMissed === undefined ? null : parseNonNegInt(faultsMissed, "faults-missed"),
+    report: path.relative(path.resolve(runDir), reportFile).replace(/\\/g, "/"),
+    note: note ?? null,
+    at: ts,
+  };
+  writeAtomic(checkFile(runDir, name), `${JSON.stringify(check, null, 2)}\n`);
+  appendEvent(runDir, { ts, type: "check", ...check, at: undefined });
+  return check;
+}
+
+/** May this package be merged at this commit? { ok, why } */
+export function mayMerge(pkg, tip, level) {
+  const { check } = pkg;
+  if (!check) {
+    if (level !== "low") return { ok: false, why: `no check recorded (${level})` };
+    if (pkg.status === "checking") return { ok: false, why: "its check was started, but no result is recorded" };
+    return { ok: true, why: "low: automatic checks only" };
+  }
+  const short = (id) => id.slice(0, 7);
+  if (!GOOD_RESULTS.includes(check.result)) return { ok: false, why: `the check says ${check.result}` };
+  if (check.commit !== tip) return { ok: false, why: `changed after its check (checked ${short(check.commit)}, now ${short(tip)})` };
+  return { ok: true, why: `${check.result} at ${short(tip)}` };
 }
 
 export function setLead(runDir, { lead, session, now } = {}) {
@@ -215,7 +288,7 @@ export function setLead(runDir, { lead, session, now } = {}) {
   state.leadSince = ts;
   state.updatedAt = ts;
 
-  writeAtomic(path.join(runDir, STATE_FILE), `${JSON.stringify(state, null, 2)}\n`);
+  writeState(runDir, state);
   appendEvent(runDir, {
     ts,
     type: "lead",
@@ -289,6 +362,12 @@ function findDiscrepancies(state, gitInfo, repo) {
     if (pkg.status === "merged" && gitInfo.localBranches.has(pkg.branch) && !gitInfo.mergedBranches.has(pkg.branch)) {
       issues.push(`Package "${pkg.name}" is "merged" in state.json, but branch "${pkg.branch}" is not merged into HEAD (${gitInfo.branch}).`);
     }
+    if (pkg.status === "merged" && !pkg.check && pkg.level !== "low") {
+      issues.push(`Package "${pkg.name}" is "merged" in state.json, but no check is recorded and its level is ${pkg.level ?? "not set"}.`);
+    }
+    if (pkg.status !== "merged" && pkg.check && gitInfo.localBranches.has(pkg.branch) && tipOf(repo, pkg.branch) !== pkg.check.commit) {
+      issues.push(`Package "${pkg.name}" changed after its check (checked ${pkg.check.commit.slice(0, 7)}).`);
+    }
     if (pkg.status === "merged" || pkg.status === "dropped") {
       for (const wt of gitInfo.worktrees) {
         if (wt.branch === pkg.branch) {
@@ -352,13 +431,16 @@ export function snapshot(runDir, { repo, now } = {}) {
   if (pkgs.length === 0) {
     stateLines.push("_No packages recorded yet._");
   } else {
-    stateLines.push("| Package | Status | Level | Branch | Rounds | Faults (caught/missed) | Elapsed (min) | Note |");
-    stateLines.push("|---|---|---|---|---:|---|---:|---|");
+    stateLines.push("| Package | Status | Level | Check | Branch | Rounds | Faults (caught/missed) | Elapsed (min) | Note |");
+    stateLines.push("|---|---|---|---|---|---:|---|---:|---|");
     for (const pkg of pkgs) {
       const endIso = pkg.status === "merged" && pkg.mergedAt ? pkg.mergedAt : ts;
       const mins = elapsedMinutes(pkg.startedAt, endIso).toFixed(1);
+      const c = pkg.check;
+      const checked = c ? `${c.result} @ ${c.commit.slice(0, 7)}` : "-";
+      const faults = c && c.faultsCaught !== null ? `${c.faultsCaught}/${c.faultsMissed}` : "-";
       stateLines.push(
-        `| ${escapeCell(pkg.name)} | ${escapeCell(pkg.status)} | ${escapeCell(pkg.level ?? "-")} | ${escapeCell(pkg.branch ?? "-")} | ${pkg.rounds} | ${pkg.faultsCaught}/${pkg.faultsMissed} | ${mins} | ${escapeCell(pkg.note ?? "-")} |`
+        `| ${escapeCell(pkg.name)} | ${escapeCell(pkg.status)} | ${escapeCell(pkg.level ?? "-")} | ${checked} | ${escapeCell(pkg.branch ?? "-")} | ${pkg.rounds} | ${faults} | ${mins} | ${escapeCell(pkg.note ?? "-")} |`
       );
     }
   }
@@ -409,8 +491,8 @@ export function summary(runDir, { now } = {}) {
   for (const pkg of pkgs) {
     if (pkg.status in byStatus) byStatus[pkg.status] += 1;
     totalRounds += pkg.rounds || 0;
-    totalFaultsCaught += pkg.faultsCaught || 0;
-    totalFaultsMissed += pkg.faultsMissed || 0;
+    totalFaultsCaught += pkg.check?.faultsCaught || 0;
+    totalFaultsMissed += pkg.check?.faultsMissed || 0;
     if (pkg.status === "merged" && pkg.mergedAt && pkg.startedAt) {
       mergedDurations.push(elapsedMinutes(pkg.startedAt, pkg.mergedAt));
     }
@@ -481,17 +563,24 @@ function main(argv) {
     if (!runDir || runDir.startsWith("--") || !pkgName || pkgName.startsWith("--")) {
       throw new Error("package requires <runDir> <pkgName>");
     }
-    const f = parseFlags(flagArgs, ["status", "branch", "level", "round", "faults-caught", "faults-missed", "note"]);
+    const f = parseFlags(flagArgs, ["status", "branch", "level", "round", "note"]);
     const pkg = updatePackage(runDir, pkgName, {
       status: f.status,
       branch: f.branch,
       level: f.level,
       round: f.round,
-      faultsCaught: f["faults-caught"],
-      faultsMissed: f["faults-missed"],
       note: f.note,
     });
     console.log(`Updated package "${pkg.name}" -> ${pkg.status}`);
+    return;
+  }
+
+  if (cmd === "verdict") {
+    const [runDir, pkgName, ...flagArgs] = rest;
+    if (!runDir || runDir.startsWith("--") || !pkgName || pkgName.startsWith("--")) throw new Error("verdict requires <runDir> <pkgName>");
+    const f = parseFlags(flagArgs, ["result", "faults-caught", "faults-missed", "report", "note"]);
+    const c = recordCheck(runDir, pkgName, { result: f.result, faultsCaught: f["faults-caught"], faultsMissed: f["faults-missed"], report: f.report, note: f.note });
+    console.log(`Recorded "${c.package}": ${c.result} at ${c.commit.slice(0, 7)}`);
     return;
   }
 

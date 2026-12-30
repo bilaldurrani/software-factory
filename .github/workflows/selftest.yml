@@ -31,5 +31,6 @@ jobs:
           copy-into-your-repo/tools/factory/level-slot.test.mjs
           copy-into-your-repo/tools/factory/guard.test.mjs
           copy-into-your-repo/tools/factory/state.test.mjs
+          copy-into-your-repo/tools/factory/check-results.test.mjs
           copy-into-your-repo/tools/factory/wt.test.mjs
           copy-into-your-repo/tools/factory/integration.test.mjs

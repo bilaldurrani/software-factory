@@ -41,7 +41,7 @@ flowchart LR
 | **Split** | Packages that do not share files, each with a risk level | Every package has a builder |
 | **Build** | Each builder in its own worktree, a failing test first | Its own tests and the cheap checks pass |
 | **Check** | A *different* agent tries to break it | No behaviour fault is left, in two rounds at most |
-| **Merge** | A script merges the batch and runs every check on the result | `BATCH GOOD` |
+| **Merge** | A script refuses what has no good check, merges the rest as one batch and runs every check on the result | `BATCH GOOD` |
 | **Walk** | Tester agents use the product as each kind of user | Nothing is broken, nothing is untrue |
 | **Gate** | Every check, once, on the commit that ships | `GATE GREEN` |
 | **Release** | Your release steps, in order | The live version answers |
@@ -178,16 +178,16 @@ One main lead keeps the plan, every merge and the release. Today the kit runs on
 | Script | What it does |
 |---|---|
 | [`level.mjs`](copy-into-your-repo/tools/factory/level.mjs) | Works out low, medium or high from the changed files (`high`, `highTests`, `low`, `neverLow`, `newTests`). Reads its lists from the base commit, so a branch cannot lower its own level |
-| [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch and stops at a conflict. Runs every check to the end with timeouts, dependencies (`requires`), parallel non-heavy steps, and tamper detection on `factory.config.json`. Never pushes |
+| [`batch.mjs`](copy-into-your-repo/tools/factory/batch.mjs) | Merges a batch, only packages whose check is good and still up to date, and stops at a conflict. Runs every check to the end with timeouts, dependencies (`requires`), parallel non-heavy steps, and tamper detection on `factory.config.json`. Never pushes |
 | [`slot.mjs`](copy-into-your-repo/tools/factory/slot.mjs) | One queue for heavy work across every agent on the machine that shares its temp folder |
 | [`guard.mjs`](copy-into-your-repo/tools/factory/guard.mjs) | **Experimental, off by default.** A Claude Code hook that stops an agent before a forbidden action. [How to try it](#the-guard-experimental) |
-| [`state.mjs`](copy-into-your-repo/tools/factory/state.mjs) | Tracks structured run state (`state.json`, `events.jsonl`) and generates deterministic `RESUME.md` handover snapshots from state and git |
+| [`state.mjs`](copy-into-your-repo/tools/factory/state.mjs) | Tracks structured run state (`state.json`, `events.jsonl`), records each checker's result with the commit it saw, and generates deterministic `RESUME.md` handover snapshots from state and git |
 | [`wt.mjs`](copy-into-your-repo/tools/factory/wt.mjs) | Creates `--no-track` package worktrees, lists clean/dirty status, and safely removes only clean, merged worktrees and branches |
 | [`config.mjs`](copy-into-your-repo/tools/factory/config.mjs) | Reads `factory.config.json` from a commit or working folder |
 
 ```bash
 node --test install.test.mjs
-node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/tools/factory/batch.test.mjs copy-into-your-repo/tools/factory/level-slot.test.mjs copy-into-your-repo/tools/factory/guard.test.mjs copy-into-your-repo/tools/factory/state.test.mjs copy-into-your-repo/tools/factory/wt.test.mjs
+node --test copy-into-your-repo/tools/factory/selftest.mjs copy-into-your-repo/tools/factory/batch.test.mjs copy-into-your-repo/tools/factory/level-slot.test.mjs copy-into-your-repo/tools/factory/guard.test.mjs copy-into-your-repo/tools/factory/state.test.mjs copy-into-your-repo/tools/factory/check-results.test.mjs copy-into-your-repo/tools/factory/wt.test.mjs copy-into-your-repo/tools/factory/integration.test.mjs
 ```
 
 ## The guard (experimental)
@@ -213,6 +213,8 @@ To try it, copy the `hooks` part of [`guard-settings.example.json`](copy-into-yo
 
 We used this kit to build its own v2 upgrade: 4 parallel packages in isolated worktrees, 15/15 planted faults caught, 3 real bugs caught by independent checkers before merge even though every builder's own test suite was green, and 71/71 tests green after a zero-conflict merge. [Read the Wave 1 receipts](docs/EXAMPLE-RUN.md).
 
+The skills then took a small trial project from `/factory setup` to its release: six tasks, five packages, ten agents, about 11 minutes after the go. It passed all 39 acceptance checks, which the agents never saw. [What it showed, and what we changed](docs/EXAMPLE-RUN.md#a-whole-small-project-from-setup-to-release).
+
 ## Not all of it at once
 
 If you take only three things:
@@ -226,4 +228,4 @@ If you take only three things:
 [MIT](LICENSE) — Copyright (c) 2026 Bilal Durrani.
 
 > [!NOTE]
-> The method comes from daily work on a real product, and Wave 1 dogfooded the core scripts on this repo itself. The generic skills in this wording have not yet run a whole product project end-to-end. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.
+> The method comes from daily work on a real product, and Wave 1 dogfooded the core scripts on this repo itself. The generic skills have run one small trial project from end to end, not yet a large one. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.

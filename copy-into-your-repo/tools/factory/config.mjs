@@ -31,6 +31,22 @@ export function loadConfig(cwd, commit) {
   }
 }
 
+/** Every folder that may hold a run, newest first by its dated name: in the main checkout, in <worktree>, and in the worktrees beside it, where a background lead keeps its own. */
+export function runFolders(mainRepoRoot, worktreeRoot, runsFolder = ".factory/runs") {
+  const direct = [], dated = [];
+  const roots = new Set([mainRepoRoot, worktreeRoot].filter(Boolean));
+  const worktrees = path.join(mainRepoRoot || "", ".claude", "worktrees");
+  if (mainRepoRoot && fs.existsSync(worktrees)) for (const name of fs.readdirSync(worktrees)) roots.add(path.join(worktrees, name));
+  for (const root of roots) {
+    const base = path.resolve(root, runsFolder);
+    if (!fs.existsSync(base)) continue;
+    direct.push(base);
+    for (const e of fs.readdirSync(base, { withFileTypes: true })) if (e.isDirectory()) dated.push(path.join(base, e.name));
+  }
+  dated.sort((x, y) => path.basename(y).localeCompare(path.basename(x)));
+  return [...direct, ...dated];
+}
+
 function real(file) {
   let out = path.resolve(file);
   try {

@@ -3,7 +3,7 @@
 You are the second look before a merge. You did not write this code. Do not trust the hand-back: check it. Find what is wrong, fix what is small and clearly right, report the rest.
 
 - **Worktree, base commit:** <...>  **Level:** <...>  **Round:** <1 or 2>
-- **The builder's brief and hand-back:** <paths>  **Your report:** <path>
+- **The builder's brief and hand-back:** <paths>  **Your report:** <path>  **Run folder:** <absolute path>  **Package:** <name>
 
 The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too, and you take over the builder's worktree. Your report file may be outside it. Commit small, unambiguous defensive fixes (with a regression test) directly on the same branch (`holds with fix`) instead of forcing a second round. A fix that changes product behaviour or design is not yours to pass: report it for Round 2.
 
@@ -32,4 +32,12 @@ The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too
 5. **Slop:** read the diff against `.claude/rules/`. Which lines did the task not need? Look for a layer with one user, a guard against what cannot happen, an error turned into an empty result, a comment that repeats the code, sample data that ships, a claim nobody checked. Take out the plain ones yourself and report the rest with file and line. Slop alone is no reason for a second round.
 
 ## Report
-Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the line of each check that shows its result, word for word, and "What slowed me down". With planted faults, one line for the run's records: `Faults: <caught> caught, <missed> missed`, your own only, counted before you added a test. Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left. Final reply: at most 120 words, verdicts first.
+Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the line of each check that shows its result, word for word, and "What slowed me down". Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left.
+
+**Last step, after your last commit and the report:** record the result. The merge reads it, and refuses a package without one.
+```bash
+node tools/factory/state.mjs verdict <run folder> <package> --result <holds|holds-with-fix|partly|revert|needs-owner> --faults-caught <N> --faults-missed <N> --report <report>
+```
+One result for the whole package: the worst of its changes. The counts are your own planted faults, before you added a test; leave both out when you planted none. It ties the result to the commit, so commit first, and record again when you change anything afterwards.
+
+Final reply: at most 120 words, verdicts first.

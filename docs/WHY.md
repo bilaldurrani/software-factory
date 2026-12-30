@@ -48,6 +48,7 @@ flowchart LR
 | The trap | The rule |
 |---|---|
 | Five changes each pass alone and fail together | Merge in batches and test the merged result |
+| Unchecked code is merged, or code that changed after its check | The checker records its result with the commit it saw. The merge script reads it and refuses the rest |
 | A package comes back again and again | Two rounds at most, then a better brief, a smaller package or another builder |
 | All tests pass, and two screens tell different stories | Use the product as each kind of user before the gate |
 

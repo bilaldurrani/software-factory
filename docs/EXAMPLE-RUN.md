@@ -37,3 +37,29 @@ Every builder handed back a branch where its own test suite was 100% green. The 
 
 - **Merges:** 4 / 4 branches merged onto `v2-hardening` with zero conflicts.
 - **Full test suite on the merged commit:** **71 / 71 tests passed (0 failed)** in **17.7s** (27 original selftests + 44 new tests).
+
+# A whole small project, from setup to release
+
+A trial of the skills themselves, on a throwaway command line tool for repair jobs. A fresh lead got the plan and one go, and nobody helped it. Six tasks: quotes, approval, a monthly statement, a change list, filters and a README.
+
+| Step | Minutes |
+|---|---:|
+| Briefs and worktrees | 0.8 |
+| Four builders side by side | 2.1 |
+| Four checks side by side | 3.5 |
+| Merge | 0.4 |
+| README, built and checked | 3.8 |
+| Gate, release, tidy up | 0.6 |
+
+The released version passed all 39 acceptance checks, which no agent had seen. So did the code before its checks: the plan was clear and the project small. The checkers still found what those 39 did not: a damaged git history that was shown as "no changes", and an access rule without a test.
+
+**What was wasted, and what we changed after it:**
+
+| Seen | Now |
+|---|---|
+| Checkers planted the faults the builders had already planted | They repeat two and add the missing ones. Money, access and rewritten tests still get the full set |
+| Three finished checks waited for the slowest | What is ready goes into the next batch |
+| A change of about 14 lines had its own builder and checker | A very small task joins a related one |
+| The lead typed the fault counts from memory, and got them wrong | The checker records its result, and the merge script reads it |
+
+One run on a small project shows where to look. It does not prove how much time the changes save.

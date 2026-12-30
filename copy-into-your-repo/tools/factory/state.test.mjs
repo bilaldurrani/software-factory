@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { initRun, readEvents, readState, setLead, snapshot, summary, updatePackage } from "./state.mjs";
+import { initRun, readEvents, readState, recordCheck, setLead, snapshot, summary, updatePackage } from "./state.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "factory-state-test-"));
@@ -19,6 +19,11 @@ const cli = (...args) =>
   });
 
 const makeRunDir = (name) => path.join(root, name);
+const checked = (runDir, name, repo, check) => {
+  fs.mkdirSync(path.join(runDir, "handbacks"), { recursive: true });
+  fs.writeFileSync(path.join(runDir, "handbacks", `check-${name}.md`), "report\n");
+  return recordCheck(runDir, name, { repo, ...check });
+};
 
 function makeGitRepo(name) {
   const dir = path.join(root, name);
@@ -106,16 +111,12 @@ test("package tracks lifecycle transitions, timestamps, metrics, and rejects inv
   updatePackage(runDir, "p4-state", {
     status: "sent-back",
     round: 1,
-    faultsCaught: 2,
-    faultsMissed: 0,
     note: "fix edge case",
     now: () => "2026-01-10T10:25:00.000Z",
   });
   const merged = updatePackage(runDir, "p4-state", {
     status: "merged",
     round: 2,
-    faultsCaught: 2,
-    faultsMissed: 1,
     now: () => "2026-01-10T10:35:00.000Z",
   });
 
@@ -123,8 +124,6 @@ test("package tracks lifecycle transitions, timestamps, metrics, and rejects inv
   assert.equal(merged.branch, "p4-state");
   assert.equal(merged.level, "medium");
   assert.equal(merged.rounds, 2);
-  assert.equal(merged.faultsCaught, 2);
-  assert.equal(merged.faultsMissed, 1);
   assert.equal(merged.startedAt, "2026-01-10T10:05:00.000Z");
   assert.equal(merged.mergedAt, "2026-01-10T10:35:00.000Z");
   assert.equal(merged.note, "fix edge case");
@@ -133,8 +132,6 @@ test("package tracks lifecycle transitions, timestamps, metrics, and rejects inv
   assert.throws(() => updatePackage(runDir, "p4-state", { status: "shipped" }), /invalid status/i);
   assert.throws(() => updatePackage(runDir, "p4-state", { status: "building", level: "extreme" }), /invalid level/i);
   assert.throws(() => updatePackage(runDir, "p4-state", { status: "building", round: -1 }), /non-negative integer/i);
-  assert.throws(() => updatePackage(runDir, "p4-state", { status: "building", faultsCaught: 1.5 }), /non-negative integer/i);
-  assert.throws(() => updatePackage(runDir, "p4-state", { status: "building", faultsMissed: -2 }), /non-negative integer/i);
 
   // Append-only events.jsonl integrity: 1 init + 5 valid package updates (failed updates must not append).
   const events = readEvents(runDir);
@@ -216,17 +213,14 @@ test("snapshot generates deterministic RESUME.md, inspects live git worktrees, a
     branch: "pkg-merged",
     level: "low",
     round: 1,
-    faultsCaught: 1,
-    faultsMissed: 0,
     now: () => "2026-01-10T10:15:00.000Z",
   });
+  updatePackage(runDir, "b-fake-merged", { status: "checking", branch: "pkg-unmerged", now: () => "2026-01-10T10:20:00.000Z" });
+  checked(runDir, "b-fake-merged", repo, { result: "holds", faultsCaught: 4, faultsMissed: 1 });
   updatePackage(runDir, "b-fake-merged", {
     status: "merged",
-    branch: "pkg-unmerged",
     level: "high",
     round: 2,
-    faultsCaught: 0,
-    faultsMissed: 1,
     now: () => "2026-01-10T10:20:00.000Z",
   });
   updatePackage(runDir, "c-building", {
@@ -257,8 +251,9 @@ test("snapshot generates deterministic RESUME.md, inspects live git worktrees, a
   assert.match(first.markdown, /Current branch: `main`/);
   assert.match(first.markdown, /pkg-active/);
   assert.match(first.markdown, /## Packages/);
-  assert.match(first.markdown, /\| a-merged \| merged \| low \| pkg-merged \| 1 \| 1\/0 \| 0\.0 \|/);
-  assert.match(first.markdown, /\| c-building \| building \| medium \| pkg-active \| 0 \| 0\/0 \| 20\.0 \|/);
+  assert.match(first.markdown, /\| a-merged \| merged \| low \| - \| pkg-merged \| 1 \| - \| 0\.0 \|/);
+  assert.match(first.markdown, /\| b-fake-merged \| merged \| high \| holds @ [0-9a-f]{7} \| pkg-unmerged \| 2 \| 4\/1 \|/);
+  assert.match(first.markdown, /\| c-building \| building \| medium \| - \| pkg-active \| 0 \| - \| 20\.0 \|/);
 
   // Discrepancies detected
   assert.equal(first.discrepancies.length, 3, first.discrepancies.join("\n"));
@@ -291,6 +286,9 @@ test("snapshot handles a freshly initialized git repo with unborn HEAD (0 commit
 });
 
 test("summary computes metrics across all statuses and averages merged durations", () => {
+  const { dir: repo, git } = makeGitRepo("repo-summary");
+  git("branch", "p1");
+  git("branch", "p2");
   const runDir = makeRunDir("run-summary");
   initRun(runDir, {
     run: "wave-metrics",
@@ -302,13 +300,15 @@ test("summary computes metrics across all statuses and averages merged durations
 
   // p1: merged in 20 min, 2 rounds, 3 caught, 1 missed
   updatePackage(runDir, "p1", { status: "building", now: () => "2026-01-10T10:00:00.000Z" });
-  updatePackage(runDir, "p1", { status: "merged", round: 2, faultsCaught: 3, faultsMissed: 1, now: () => "2026-01-10T10:20:00.000Z" });
+  checked(runDir, "p1", repo, { result: "holds", faultsCaught: 3, faultsMissed: 1 });
+  updatePackage(runDir, "p1", { status: "merged", round: 2, now: () => "2026-01-10T10:20:00.000Z" });
 
   // p2: merged in 40 min, 1 round, 1 caught, 0 missed
   updatePackage(runDir, "p2", { status: "building", now: () => "2026-01-10T10:10:00.000Z" });
-  updatePackage(runDir, "p2", { status: "merged", round: 1, faultsCaught: 1, faultsMissed: 0, now: () => "2026-01-10T10:50:00.000Z" });
+  checked(runDir, "p2", repo, { result: "holds-with-fix", faultsCaught: 1, faultsMissed: 0 });
+  updatePackage(runDir, "p2", { status: "merged", round: 1, now: () => "2026-01-10T10:50:00.000Z" });
 
-  // p3: checking, 1 round, 0 caught, 0 missed
+  // p3: checking, 1 round, nothing recorded yet
   updatePackage(runDir, "p3", { status: "checking", round: 1, now: () => "2026-01-10T10:45:00.000Z" });
 
   // p4: dropped
@@ -334,8 +334,10 @@ test("summary computes metrics across all statuses and averages merged durations
   assert.match(text, /Avg merged:\s+30\.0m/);
 });
 
-test("CLI executes init, package, lead, snapshot, summary and returns exit 2 on invalid input", () => {
-  const runDir = makeRunDir("run-cli");
+test("CLI executes init, package, verdict, lead, snapshot, summary and returns exit 2 on invalid input", () => {
+  const { dir: repo, git } = makeGitRepo("repo-cli");
+  git("branch", "p1-feat");
+  const runDir = path.join(repo, ".factory", "runs", "run-cli");
 
   let r = cli("init", runDir, "--run", "cli-wave", "--lead", "eve", "--session", "cli-1", "--go", "CLI end-to-end", "--base", "main");
   assert.equal(r.status, 0, r.stderr);
@@ -343,8 +345,18 @@ test("CLI executes init, package, lead, snapshot, summary and returns exit 2 on 
   r = cli("package", runDir, "p1", "--status", "building", "--branch", "p1-feat", "--level", "low", "--note", "working");
   assert.equal(r.status, 0, r.stderr);
 
-  r = cli("package", runDir, "p1", "--status", "merged", "--round", "1", "--faults-caught", "2", "--faults-missed", "0");
+  fs.writeFileSync(path.join(runDir, "report.md"), "report\n");
+  r = cli("verdict", runDir, "p1", "--result", "holds", "--faults-caught", "2", "--faults-missed", "0", "--report", "report.md");
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Recorded "p1": holds at [0-9a-f]{7}/);
+
+  r = cli("package", runDir, "p1", "--status", "merged", "--round", "1");
+  assert.equal(r.status, 0, r.stderr);
+
+  // The counts come from the checker's result, not from the orchestrator's memory.
+  r = cli("package", runDir, "p1", "--status", "merged", "--faults-caught", "9");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /unknown option/i);
 
   r = cli("lead", runDir, "--lead", "none");
   assert.equal(r.status, 0, r.stderr);

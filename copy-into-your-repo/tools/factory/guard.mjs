@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { git, isEntry, loadConfig } from "./config.mjs";
+import { git, isEntry, loadConfig, runFolders } from "./config.mjs";
 
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const FILE_TOOLS = new Set(["Read", ...WRITE_TOOLS]);
@@ -350,23 +350,7 @@ function findLedRuns(env, config, mainRepoRoot, worktreeRoot) {
     return lead ? [{ lead, run: runName(dir) }] : [];
   };
   if (env.FACTORY_RUN_DIR) return read(env.FACTORY_RUN_DIR);
-
-  const direct = [];
-  const dated = [];
-  const roots = new Set([mainRepoRoot, worktreeRoot].filter(Boolean));
-  const worktrees = path.join(mainRepoRoot || "", ".claude", "worktrees"); // a background lead keeps its run folder in one of these
-  if (mainRepoRoot && fs.existsSync(worktrees)) for (const name of fs.readdirSync(worktrees)) roots.add(path.join(worktrees, name));
-  for (const root of roots) {
-    const base = path.resolve(root, config?.runsFolder || ".factory/runs");
-    direct.push(...read(base));
-    try {
-      for (const e of fs.readdirSync(base, { withFileTypes: true })) if (e.isDirectory()) dated.push(path.join(base, e.name));
-    } catch {
-      // No runs folder here.
-    }
-  }
-  dated.sort((x, y) => path.basename(y).localeCompare(path.basename(x)));
-  return [...direct, ...dated.flatMap(read)];
+  return runFolders(mainRepoRoot, worktreeRoot, config?.runsFolder || undefined).flatMap(read);
 }
 
 function isProtectedPush(gitCmd, currentBranch, config) {

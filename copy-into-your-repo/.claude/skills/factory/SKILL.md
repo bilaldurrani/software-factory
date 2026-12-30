@@ -40,6 +40,7 @@ Make `<runsFolder>/<date>-<run>/` in the main checkout, or, for a background cha
 | File | Holds |
 |---|---|
 | `state.json`, `events.jsonl` | structured run state and append-only event log, written by `state.mjs` |
+| `checks/` | one small file per package with the checker's result, written by `state.mjs verdict`. Never by hand |
 | `RESUME.md` | the `Lead:` line first, then how to pick the run up (`state.mjs snapshot` generates it from `state.json` and git) |
 | `LOG.md` | every launch, hand-back, verdict, merge, gate, go and production step, with the time |
 | `DECISIONS.md` | numbered questions for the owner, each with your recommendation |
@@ -51,7 +52,8 @@ Make `<runsFolder>/<date>-<run>/` in the main checkout, or, for a background cha
 
 Track run state with `tools/factory/state.mjs`:
 - `init <runDir> --run <name> --lead <lead> --session <id> --go "<text>"` starts the run folder.
-- `package <runDir> <pkg> --status <planned|building|checking|merged|sent-back|dropped> ...` records package transitions, rounds, and planted-fault counts. Copy the counts (`--faults-caught`, `--faults-missed`) from the `Faults:` line in the checker's report; no such line, no count.
+- `package <runDir> <pkg> --status <planned|building|checking|merged|sent-back|dropped> ...` records package transitions and rounds. Give `--branch` before the check starts.
+- `verdict <runDir> <pkg> --result <...>` is the checker's: its result, tied to the commit it saw, with its fault counts. You record one yourself only after `needs-owner`, when the owner has answered: `--result holds --note "owner: <the answer>"`.
 - `lead <runDir> --lead <lead|none> [--session <id>]` sets or releases the active lead.
 - `snapshot <runDir> [--repo <cwd>]` writes `RESUME.md` from `state.json` and live git state.
 - `summary <runDir>` prints a one-screen status summary.
@@ -111,8 +113,10 @@ A changed or deleted test, the gate's own tools and the files agents obey are ne
 
 Read the `Lead:` line first.
 ```bash
-node tools/factory/batch.mjs merge <integration worktree> <branch>... --trailer "<attribution line>"
+node tools/factory/batch.mjs merge <integration worktree> <branch>... --run <runDir> --trailer "<attribution line>"
 ```
+First it reads the check results. A package without a good one, or changed after its check, stops the batch before anything is merged, and the output names the branches that are ready. A package that is low by its files needs none, unless you set it to `checking`: do that for the one in five. Changed after its check: the checker looks at the new commits and records again.
+
 It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. No `END` line at the bottom: the run was killed, count it as not run. Give it the top folder of the worktree. It stops at a conflict, or when a check after a merge is red, and leaves the worktree as it is: repair (on a conflict keep both intents), commit, and run it again with the branches that are left. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
 
 **Then tick the plan:** the merged tasks and the counter in the checklist, committed on the integration branch. You do it, because no builder owns that file. An unticked task is offered again next time. The tick alone needs no new batch check; the gate covers it.

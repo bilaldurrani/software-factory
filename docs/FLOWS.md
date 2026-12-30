@@ -95,8 +95,9 @@ sequenceDiagram
   L->>L: work out the level again from the real diff
   L->>C: brief, without the lead's own opinion
   C->>C: take the fix out, plant faults, try to break it
-  C-->>L: verdict per commit
-  L->>L: merge the batch, run every check, gate
+  C->>C: record the result, tied to the commit it saw
+  C-->>L: report
+  L->>L: merge what has a good result, run every check, gate
   L-->>O: what a person now sees
 ```
 
