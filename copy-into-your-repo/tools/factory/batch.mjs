@@ -282,19 +282,22 @@ function verifyChecked(names, config) {
   const runs = folders.map(readState).filter((s) => runNamed || s.lead);
   const packages = runs.flatMap((s) => Object.values(s.packages));
   const known = localBranches();
-  const commits = new Map(), ready = [], held = [];
-  const judge = (branch, tip) => {
-    const own = packages.filter((p) => branchOf(p) === branch);
-    const pkg = own.findLast((p) => p.status !== "dropped") ?? own[0];
+  const commits = new Map(), held = [];
+  let ready = [];
+  const inBase = (commit) => known.has(config.baseBranch) && contains(tipOf(wt, config.baseBranch), commit);
+  const judge = (branch, tip, batch) => {
+    // Two runs may know the same name: the newest run counts, and in it the package that took over.
+    const own = runs.map((s) => Object.values(s.packages).filter((p) => branchOf(p) === branch));
+    const pkg = own.map((list) => list.findLast((p) => p.status !== "dropped")).find(Boolean) ?? own.flat()[0];
     if (!pkg && runNamed) return { ok: false, why: "is not a package of this run" };
-    // A branch built on another one brings that one in with it.
+    // A branch built on another one brings that one in with it. Not when the other was dropped, or has no work of its own yet.
     const hidden = packages.find((p) => {
       const other = branchOf(p);
-      if (names.includes(other) || !known.has(other)) return false;
+      if (p.status === "dropped" || other === branch || batch.includes(other) || !known.has(other)) return false;
       const itsTip = tipOf(wt, other);
-      return contains(tip, itsTip) && !contains("HEAD", itsTip);
+      return itsTip !== tip && contains(tip, itsTip) && !contains("HEAD", itsTip) && !inBase(itsTip);
     });
-    if (hidden && branchOf(hidden) !== branch) return { ok: false, why: `would bring in ${branchOf(hidden)}, which is not in this batch` };
+    if (hidden) return { ok: false, why: `would bring in ${branchOf(hidden)}, which is not in this batch` };
     if (!pkg) return null;
     const changes = () => git(wt, "diff", "--name-only", "--ignore-submodules=none", `HEAD...${tip}`);
     return mayMerge(pkg, tip, pkg.check ? null : changes() ? levelOf(wt, "HEAD", tip).level : "low");
@@ -303,11 +306,11 @@ function verifyChecked(names, config) {
     if (isBaseBranchRef(branch, config.baseBranch)) continue;
     let tip;
     if (known.has(branch)) tip = tipOf(wt, branch);
-    else if (packages.length) stop(`could not merge ${branch}: no such branch. Name it exactly as "git branch" shows it`);
+    else if (runs.length) stop(`could not merge ${branch}: no such branch. Name it exactly as "git branch" shows it`);
     else continue; // no run: merge() says what is wrong with an unknown name
     commits.set(branch, tip);
     if (contains("HEAD", tip)) continue; // merge() says "already in"
-    const verdict = judge(branch, tip);
+    const verdict = judge(branch, tip, names);
     if (!verdict) {
       console.log(`NOTE   ${branch}  belongs to no run with a lead: nobody looked for its check`);
       continue;
@@ -316,12 +319,17 @@ function verifyChecked(names, config) {
     console.log(`${ok ? "READY" : "STOP "}  ${branch}  ${why}`);
     (ok ? ready : held).push(branch);
   }
+  // Without the ones held back, a branch built on one of them is not ready either.
+  for (let before = -1; held.length && before !== ready.length; ) {
+    before = ready.length;
+    ready = ready.filter((b) => judge(b, commits.get(b), ready).ok);
+  }
   if (held.length) stop(`NOTHING MERGED: ${held.length} not ready.${ready.length ? ` Run again with: ${ready.join(" ")}` : ""}`);
   return commits;
 }
 
 function merge(branch, into, commit = branch) {
-  const r = spawnSync("git", ["merge", "--no-ff", "--no-commit", commit], { cwd: wt, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  const r = spawnSync("git", ["merge", "--no-ff", "--no-commit", "-m", `Merge '${branch}' into ${into}`, commit], { cwd: wt, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
   if (/Already up to date/.test(r.stdout)) return "already in";
   const conflicts = git(wt, "diff", "--name-only", "--diff-filter=U");
   if (conflicts) stop(`CONFLICTS in ${branch}, merge left open:\n${conflicts}`);

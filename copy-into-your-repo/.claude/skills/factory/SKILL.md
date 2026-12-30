@@ -115,7 +115,7 @@ Read the `Lead:` line first.
 ```bash
 node tools/factory/batch.mjs merge <integration worktree> <branch>... --run <runDir> --trailer "<attribution line>"
 ```
-First it reads the check results. A package without a good one, or changed after its check, stops the batch before anything is merged, and the output names the branches that are ready. A package that is low by its files needs none, unless you set it to `checking`: do that for the one in five. Changed after its check: the checker looks at the new commits and records again.
+First it reads the check results. A package without a good one, or changed after its check, stops the batch before anything is merged, and the output names the branches that are ready. A package that is low by its files needs none, unless you set it to `checking` (do that for the one in five) or sent it back. Changed after its check: the checker looks at the new commits and records again.
 
 It merges each branch with its own commit, then runs every batch check to the end. Only `BATCH GOOD` counts. No `END` line at the bottom: the run was killed, count it as not run. Give it the top folder of the worktree. It stops at a conflict, or when a check after a merge is red, and leaves the worktree as it is: repair (on a conflict keep both intents), commit, and run it again with the branches that are left. Branches that each pass alone can fail together, so the whole suite runs on the merged result. After any change by hand on the integration branch, however small, run the batch checks again: `node tools/factory/batch.mjs check <integration worktree>`.
 

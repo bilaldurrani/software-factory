@@ -4,6 +4,8 @@
 
 **Many AI agents build. One leads. Another one checks. You say go, and are asked again only for what is risky.**
 
+This is how a large, real product is built every day. The kit is the same method, made generic.
+
 A tool-agnostic core (`tools/factory/`) that works with any coding agent (Claude Code, Cursor, Codex, Antigravity), plus a turnkey Claude Code adapter (`.claude/` skills, rules and agent types).<br>
 Any language. No dependencies beyond git and Node 20. MIT licensed.
 
@@ -41,7 +43,7 @@ flowchart LR
 | **Split** | Packages that do not share files, each with a risk level | Every package has a builder |
 | **Build** | Each builder in its own worktree, a failing test first | Its own tests and the cheap checks pass |
 | **Check** | A *different* agent tries to break it | No behaviour fault is left, in two rounds at most |
-| **Merge** | A script merges the batch, but only when every package in it has a good check, and runs every check on the result | `BATCH GOOD` |
+| **Merge** | A script merges the batch, but only when every package in it has a good check (low risk needs none), and runs every check on the result | `BATCH GOOD` |
 | **Walk** | Tester agents use the product as each kind of user | Nothing is broken, nothing is untrue |
 | **Gate** | Every check, once, on the commit that ships | `GATE GREEN` |
 | **Release** | Your release steps, in order | The live version answers |
@@ -228,4 +230,4 @@ If you take only three things:
 [MIT](LICENSE) — Copyright (c) 2026 Bilal Durrani.
 
 > [!NOTE]
-> The method builds and releases a large, real product every day, with its own version of these skills. This generic copy is newer: Wave 1 dogfooded the core scripts on this repo itself, and the skills have taken one small trial project from end to end. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.
+> The large product it comes from runs its own version of these skills. This generic copy is newer: Wave 1 dogfooded the core scripts on this repo itself, and the skills have taken one small trial project from end to end. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.

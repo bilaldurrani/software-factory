@@ -256,8 +256,10 @@ export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMisse
   const worktree = parseWorktrees(git(repo, "worktree", "list", "--porcelain")).find((w) => w.branch === branch);
   if (worktree && fs.existsSync(worktree.path) && git(worktree.path, "status", "--porcelain")) throw new Error(`${worktree.path} has changes that are not committed: the result would be for other code`);
 
-  if (!git(repo, "branch", "--show-current") && git(repo, "rev-parse", "HEAD") !== commit && git(repo, "merge-base", "HEAD", commit) === commit) {
-    throw new Error(`you stand on commits that are not on branch "${branch}": put them there first`);
+  // A fix the checker made anywhere else would be left out of the merge.
+  const loose = !git(repo, "branch", "--show-current") || result === "holds-with-fix";
+  if (loose && git(repo, "rev-parse", "HEAD") !== commit && git(repo, "merge-base", "HEAD", commit) === commit) {
+    throw new Error(`you stand on commits that are not on branch "${branch}": put them there first, or run this from another folder of the project`);
   }
 
   const ts = isoNow(now);

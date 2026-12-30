@@ -237,7 +237,67 @@ test("the owner's answer needs no new report; a run folder outside the project w
   const wt = path.join(p.repo, ".claude", "worktrees", "loose");
   p.git("worktree", "add", "-q", "--detach", wt, "pkg");
   runGit(wt)("commit", "-q", "--allow-empty", "-m", "a fix on no branch");
-  r = verdict(wt, "--result", "holds-with-fix");
+  r = verdict(wt, "--result", "holds");
   assert.equal(r.status, 2);
   assert.match(r.stderr, /not on branch "pkg"/);
+});
+
+test("a run without packages yet still wants the name as git shows it", () => {
+  const p = project("no-packages", {});
+  p.git("branch", "a");
+  p.commit("a", "pay/a.txt", "a");
+  for (const args of [["refs/heads/a"], ["refs/heads/a", "--run", p.runDir]]) {
+    const r = p.merge(...args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /no such branch/);
+  }
+});
+
+test("a branch goes on from a dropped package, and next to one that has no work yet", () => {
+  const p = project("goes-on", { a: "src/a.txt" });
+  p.git("branch", "a2", "a");
+  p.commit("a2", "src/a2.txt", "better");
+  updatePackage(p.runDir, "a", { status: "dropped" });
+  updatePackage(p.runDir, "a2", { status: "checking", branch: "a2" });
+  recordCheck(p.runDir, "a2", { result: "holds", report: "handbacks/check-a.md" });
+  p.commit("main", "src/newer.txt", "main went on");
+  for (const name of ["b", "waiting"]) p.git("branch", name, "main");
+  p.commit("b", "src/b.txt", "b");
+  updatePackage(p.runDir, "waiting", { status: "building", branch: "waiting" });
+  updatePackage(p.runDir, "b", { status: "checking", branch: "b" });
+  recordCheck(p.runDir, "b", { result: "holds", report: "handbacks/check-a.md" });
+  const r = p.merge("a2", "b");
+  assert.equal(r.status, 0, r.stdout);
+});
+
+test("the list to run again with leaves out what is built on a held one", () => {
+  const p = project("again", { a: "src/a.txt", c: "src/c.txt" });
+  p.git("branch", "b", "a");
+  p.commit("b", "src/b.txt", "on a");
+  updatePackage(p.runDir, "b", { status: "checking", branch: "b" });
+  recordCheck(p.runDir, "a", { result: "revert" });
+  for (const name of ["b", "c"]) recordCheck(p.runDir, name, { result: "holds", report: "handbacks/check-a.md" });
+  assert.match(p.merge("a", "b", "c").stdout, /1 not ready\. Run again with: c\n/);
+});
+
+test("of two led runs that know the same branch name, the newest counts", () => {
+  const p = project("two-runs", { a: "src/a.txt" });
+  recordCheck(p.runDir, "a", { result: "holds" });
+  p.commit("a", "src/a.txt", "again, in the next run");
+  const next = path.join(path.dirname(p.runDir), "2026-01-11-next");
+  initRun(next, { run: "next", lead: "lead", session: "s2", go: "go" });
+  updatePackage(next, "a", { status: "checking", branch: "a" });
+  recordCheck(next, "a", { result: "holds", report: path.join(p.runDir, "handbacks", "check-a.md") });
+  const r = p.merge("a");
+  assert.equal(r.status, 0, r.stdout);
+});
+
+test("a fix on another branch than the package's is not recorded as in it", () => {
+  const p = project("side", { a: "src/a.txt" });
+  const wt = path.join(p.repo, ".claude", "worktrees", "side");
+  p.git("worktree", "add", "-q", "-b", "a-fix", wt, "a");
+  runGit(wt)("commit", "-q", "--allow-empty", "-m", "the fix");
+  assert.throws(() => recordCheck(p.runDir, "a", { result: "holds-with-fix", repo: wt }), /not on branch "a"/);
+  p.git("branch", "-f", "a", "a-fix");
+  assert.equal(recordCheck(p.runDir, "a", { result: "holds-with-fix", repo: wt }).commit, p.git("rev-parse", "a"));
 });
