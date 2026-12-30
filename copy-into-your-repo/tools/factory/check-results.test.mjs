@@ -8,16 +8,18 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { initRun, readEvents, readState, recordCheck, setLead, snapshot, updatePackage } from "./state.mjs";
+import { initRun, readEvents, readState, recordCheck as recordIn, setLead, snapshot, updatePackage } from "./state.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "factory-check-results-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { HEAVY_SLOT_HELD, FACTORY_RUN_DIR, ...env } = process.env;
+/** The run folder lies in the project, so git can be asked there. */
+const recordCheck = (runDir, name, o) => recordIn(runDir, name, { repo: runDir, ...o });
 const runGit = (cwd) => (...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 /** A project with an integration worktree "run" and a led run in the main checkout. packages: { name: file it changes }. */
-function project(name, packages) {
+function project(name, packages, checks = {}) {
   const repo = path.join(root, name), wt = path.join(repo, ".claude", "worktrees", "run"), runDir = path.join(repo, ".factory", "runs", "2026-01-10-run");
   fs.mkdirSync(repo);
   const git = runGit(repo);
@@ -25,7 +27,7 @@ function project(name, packages) {
   fs.appendFileSync(path.join(repo, ".git", "config"), "[user]\n  name = test\n  email = test@example.com\n[commit]\n  gpgsign = false\n");
   fs.writeFileSync(path.join(repo, ".gitignore"), ".scratch/\n.factory/\n.claude/\n");
   fs.writeFileSync(path.join(repo, "factory.config.json"), JSON.stringify({
-    baseBranch: "main", levels: { high: ["pay"], low: ["docs"] }, checks: { batch: [{ name: "ok", run: "node -e 0", heavy: false }] },
+    baseBranch: "main", levels: { high: ["pay"], low: ["docs"] }, checks: { batch: [{ name: "ok", run: "node -e 0", heavy: false }], ...checks },
   }));
   git("add", "-A");
   git("commit", "-q", "-m", "init");
@@ -145,7 +147,7 @@ test("checkers that finish at the same moment, while the orchestrator writes too
   const names = ["a", "b", "c", "d"];
   const p = project("together", Object.fromEntries(names.map((n) => [n, `src/${n}.txt`])));
   const verdicts = names.map((n, i) =>
-    promisify(execFile)(process.execPath, [path.join(here, "state.mjs"), "verdict", p.runDir, n, "--result", "holds", "--faults-caught", String(i), "--faults-missed", "0"]));
+    promisify(execFile)(process.execPath, [path.join(here, "state.mjs"), "verdict", p.runDir, n, "--result", "holds", "--faults-caught", String(i), "--faults-missed", "0"], { cwd: p.repo }));
   for (let i = 0; i < 20; i++) updatePackage(p.runDir, names[i % 4], { status: "checking", note: `note ${i}` });
   await Promise.all(verdicts);
   const { packages } = readState(p.runDir);
@@ -162,4 +164,80 @@ test("the snapshot names a package that changed after its check, and one that wa
   const { discrepancies } = snapshot(p.runDir, { repo: p.repo });
   assert.ok(discrepancies.some((d) => /"moved" changed after its check/.test(d)), discrepancies.join("\n"));
   assert.ok(discrepancies.some((d) => /"skipped" is "merged".*no check is recorded/.test(d)), discrepancies.join("\n"));
+});
+
+test("what is merged is the commit that was looked at, also when the branch grows during the batch or a tag has its name", () => {
+  const grow = "git -C ../../.. branch -f b late";
+  const p = project("moving", { a: "src/a.txt", b: "src/b.txt" }, { afterEachMerge: [{ name: "grow", run: grow, heavy: false }] });
+  p.git("branch", "late", "b");
+  p.commit("late", "src/unseen.txt", "nobody checked this");
+  p.commit("main", "src/tagged.txt", "somewhere else");
+  p.git("tag", "a", "main");
+  recordCheck(p.runDir, "a", { result: "holds" });
+  recordCheck(p.runDir, "b", { result: "holds" });
+  const r = p.merge("a", "b");
+  assert.equal(r.status, 0, r.stdout);
+  assert.deepEqual(["a", "b", "unseen", "tagged"].map((f) => fs.existsSync(path.join(p.wt, "src", `${f}.txt`))), [true, true, false, false]);
+});
+
+test("in a run, a branch has to be named as git shows it, and cannot carry another one in", () => {
+  const p = project("names", { a: "src/a.txt" });
+  for (const name of ["refs/heads/a", "heads/a", "A", p.git("rev-parse", "a")]) {
+    const r = p.merge(name);
+    assert.equal(r.status, 1, name);
+    assert.match(r.stdout, /no such branch/, name);
+  }
+  p.git("branch", "b", "a");
+  p.commit("b", "src/b.txt", "built on a");
+  updatePackage(p.runDir, "b", { status: "checking", branch: "b" });
+  recordCheck(p.runDir, "b", { result: "holds", report: "handbacks/check-a.md" });
+  assert.match(p.merge("b").stdout, /STOP {3}b {2}would bring in a, which is not in this batch/);
+  recordCheck(p.runDir, "a", { result: "holds" });
+  assert.equal(p.merge("a", "b").status, 0);
+});
+
+test("a package that was dropped or sent back stays out, and one that took over its branch gets in", () => {
+  const p = project("statuses", { old: "src/a.txt", back: "docs/b.md" });
+  recordCheck(p.runDir, "old", { result: "holds" });
+  updatePackage(p.runDir, "old", { status: "dropped" });
+  assert.match(p.merge("old").stdout, /STOP {3}old {2}was dropped/);
+  updatePackage(p.runDir, "new", { status: "checking", branch: "old" });
+  recordCheck(p.runDir, "new", { result: "holds", report: "handbacks/check-old.md" });
+  assert.equal(p.merge("old").status, 0);
+
+  updatePackage(p.runDir, "back", { status: "sent-back", now: () => "2026-01-10T10:00:00.000Z" });
+  assert.match(p.merge("back").stdout, /STOP {3}back {2}was sent back/);
+  recordCheck(p.runDir, "back", { result: "holds", now: () => "2026-01-10T11:00:00.000Z" });
+  assert.equal(p.merge("back").status, 0);
+});
+
+test("a branch without any change in its files is no reason to stop", () => {
+  const p = project("empty", { a: "src/a.txt" });
+  p.git("switch", "-q", "a");
+  p.git("revert", "--no-edit", "HEAD");
+  p.git("switch", "-q", "main");
+  assert.equal(p.merge("a").status, 0);
+});
+
+test("the owner's answer needs no new report; a run folder outside the project works; loose commits are refused", () => {
+  const p = project("owner", { pkg: "src/a.txt" });
+  const outside = path.join(root, "runs-elsewhere");
+  fs.cpSync(p.runDir, outside, { recursive: true });
+  fs.renameSync(path.join(outside, "handbacks", "check-pkg.md"), path.join(outside, "mine.md"));
+  const verdict = (cwd, ...args) => spawnSync(process.execPath, [path.join(here, "state.mjs"), "verdict", outside, "pkg", ...args], { cwd, encoding: "utf8" });
+  let r = verdict(p.repo, "--result", "needs-owner", "--report", "mine.md");
+  assert.equal(r.status, 0, r.stderr);
+  r = verdict(p.repo, "--result", "holds", "--note", "owner: yes");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readState(outside).packages.pkg.check.report, "mine.md");
+
+  p.commit("pkg", "src/a.txt", "more");
+  assert.match(verdict(p.repo, "--result", "holds").stdout, /Did you look at what came after it/);
+
+  const wt = path.join(p.repo, ".claude", "worktrees", "loose");
+  p.git("worktree", "add", "-q", "--detach", wt, "pkg");
+  runGit(wt)("commit", "-q", "--allow-empty", "-m", "a fix on no branch");
+  r = verdict(wt, "--result", "holds-with-fix");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /not on branch "pkg"/);
 });

@@ -38,6 +38,6 @@ Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `ne
 ```bash
 node tools/factory/state.mjs verdict <run folder> <package> --result <holds|holds-with-fix|partly|revert|needs-owner> --faults-caught <N> --faults-missed <N> --report <report>
 ```
-One result for the whole package: the worst of its changes. The counts are your own planted faults, before you added a test; leave both out when you planted none. It ties the result to the commit, so commit first, and record again when you change anything afterwards.
+One result for the whole package: the worst of its changes. The counts are your own planted faults, before you added a test; leave both out when you planted none. `<report>` is the absolute path of your report. The result is tied to the last commit of the package's branch, so commit there first, and record again when you change anything afterwards.
 
 Final reply: at most 120 words, verdicts first.

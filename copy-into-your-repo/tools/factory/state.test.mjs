@@ -12,8 +12,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "factory-state-test-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+let cliFolder = root;
 const cli = (...args) =>
   spawnSync(process.execPath, [path.join(here, "state.mjs"), ...args], {
+    cwd: cliFolder,
     encoding: "utf8",
     timeout: 15_000,
   });
@@ -337,6 +339,7 @@ test("summary computes metrics across all statuses and averages merged durations
 test("CLI executes init, package, verdict, lead, snapshot, summary and returns exit 2 on invalid input", () => {
   const { dir: repo, git } = makeGitRepo("repo-cli");
   git("branch", "p1-feat");
+  cliFolder = repo;
   const runDir = path.join(repo, ".factory", "runs", "run-cli");
 
   let r = cli("init", runDir, "--run", "cli-wave", "--lead", "eve", "--session", "cli-1", "--go", "CLI end-to-end", "--base", "main");

@@ -39,6 +39,18 @@ function isoNow(now) {
   return date.toISOString();
 }
 
+/** Windows refuses a file that another process has open at that instant: try again for about a second. */
+function patiently(action) {
+  for (let left = 20; ; left--) {
+    try {
+      return action();
+    } catch (err) {
+      if (!left || !["EPERM", "EACCES", "EBUSY"].includes(err.code)) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
 /** Atomic write via same-directory temp file + rename so readers never see a half-written file. */
 function writeAtomic(filePath, content) {
   const dir = path.dirname(filePath);
@@ -46,7 +58,7 @@ function writeAtomic(filePath, content) {
   const tmp = path.join(dir, `${path.basename(filePath)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
   try {
     fs.writeFileSync(tmp, content, "utf8");
-    fs.renameSync(tmp, filePath);
+    patiently(() => fs.renameSync(tmp, filePath));
   } catch (err) {
     fs.rmSync(tmp, { force: true });
     throw err;
@@ -94,7 +106,7 @@ function elapsedMinutes(startIso, endIso) {
 
 function readJson(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    return JSON.parse(patiently(() => fs.readFileSync(file, "utf8")));
   } catch (err) {
     throw new Error(`${path.basename(file)} in ${path.dirname(file)} is not valid JSON: ${err.message}`);
   }
@@ -219,8 +231,8 @@ export function updatePackage(runDir, pkgName, opts = {}) {
   return updated;
 }
 
-/** The checker's result, tied to the commit it saw. The runDir lies in the project, so git is asked there unless a repo is named. */
-export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMissed, report, note, repo = runDir, now } = {}) {
+/** The checker's result, tied to the commit it saw. repo: any folder of the project. */
+export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMissed, report, note, repo = process.cwd(), now } = {}) {
   const name = requireNonEmpty(pkgName, "package name");
   const pkg = readState(runDir).packages[name];
   if (!pkg) throw new Error(`no package "${name}" in ${runDir}: the orchestrator records it first`);
@@ -228,8 +240,11 @@ export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMisse
   if (!RESULTS.includes(result)) throw new Error(`invalid result "${result}": expected one of ${RESULTS.join(", ")}`);
   if ((faultsCaught === undefined) !== (faultsMissed === undefined)) throw new Error("give both --faults-caught and --faults-missed, or neither");
 
-  const reportFile = path.resolve(runDir, report ?? path.join("handbacks", `check-${name}.md`));
-  if (!fs.existsSync(reportFile) || !fs.readFileSync(reportFile, "utf8").trim()) throw new Error(`no report in ${reportFile}: write it first, or name it with --report`);
+  // Recorded again without naming one (the owner answered): still the same report.
+  const wanted = report ?? pkg.check?.report ?? path.join("handbacks", `check-${name}.md`);
+  const inRun = path.resolve(runDir, wanted);
+  const reportFile = fs.existsSync(inRun) ? inRun : path.resolve(wanted);
+  if (!fs.existsSync(reportFile) || !fs.readFileSync(reportFile, "utf8").trim()) throw new Error(`no report in ${inRun}: write it first, or name it with --report`);
 
   const branch = branchOf(pkg);
   let commit;
@@ -239,7 +254,11 @@ export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMisse
     throw new Error(`no branch "${branch}" in the repository of ${repo}`);
   }
   const worktree = parseWorktrees(git(repo, "worktree", "list", "--porcelain")).find((w) => w.branch === branch);
-  if (worktree && git(worktree.path, "status", "--porcelain")) throw new Error(`${worktree.path} has changes that are not committed: the result would be for other code`);
+  if (worktree && fs.existsSync(worktree.path) && git(worktree.path, "status", "--porcelain")) throw new Error(`${worktree.path} has changes that are not committed: the result would be for other code`);
+
+  if (!git(repo, "branch", "--show-current") && git(repo, "rev-parse", "HEAD") !== commit && git(repo, "merge-base", "HEAD", commit) === commit) {
+    throw new Error(`you stand on commits that are not on branch "${branch}": put them there first`);
+  }
 
   const ts = isoNow(now);
   const check = {
@@ -260,6 +279,8 @@ export function recordCheck(runDir, pkgName, { result, faultsCaught, faultsMisse
 /** May this package be merged at this commit? { ok, why } */
 export function mayMerge(pkg, tip, level) {
   const { check } = pkg;
+  if (pkg.status === "dropped") return { ok: false, why: "was dropped" };
+  if (pkg.status === "sent-back" && !(check?.at > pkg.updatedAt)) return { ok: false, why: "was sent back, and not checked since" };
   if (!check) {
     if (level !== "low") return { ok: false, why: `no check recorded (${level})` };
     if (pkg.status === "checking") return { ok: false, why: "its check was started, but no result is recorded" };
@@ -579,8 +600,10 @@ function main(argv) {
     const [runDir, pkgName, ...flagArgs] = rest;
     if (!runDir || runDir.startsWith("--") || !pkgName || pkgName.startsWith("--")) throw new Error("verdict requires <runDir> <pkgName>");
     const f = parseFlags(flagArgs, ["result", "faults-caught", "faults-missed", "report", "note"]);
+    const before = readState(runDir).packages[pkgName]?.check;
     const c = recordCheck(runDir, pkgName, { result: f.result, faultsCaught: f["faults-caught"], faultsMissed: f["faults-missed"], report: f.report, note: f.note });
     console.log(`Recorded "${c.package}": ${c.result} at ${c.commit.slice(0, 7)}`);
+    if (before && before.commit !== c.commit) console.log(`  The result before this one was for ${before.commit.slice(0, 7)}. Did you look at what came after it?`);
     return;
   }
 

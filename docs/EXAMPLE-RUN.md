@@ -62,4 +62,4 @@ The released version passed all 39 acceptance checks, which no agent had seen. S
 | A change of about 14 lines had its own builder and checker | A very small task joins a related one |
 | The lead typed the fault counts from memory, and got them wrong | The checker records its result, and the merge script reads it |
 
-One run on a small project shows where to look. It does not prove how much time the changes save.
+The method itself runs a large product every day. This trial only tested the generic copy: one small run shows where to look, not how much time the changes save.

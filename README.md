@@ -41,7 +41,7 @@ flowchart LR
 | **Split** | Packages that do not share files, each with a risk level | Every package has a builder |
 | **Build** | Each builder in its own worktree, a failing test first | Its own tests and the cheap checks pass |
 | **Check** | A *different* agent tries to break it | No behaviour fault is left, in two rounds at most |
-| **Merge** | A script refuses what has no good check, merges the rest as one batch and runs every check on the result | `BATCH GOOD` |
+| **Merge** | A script merges the batch, but only when every package in it has a good check, and runs every check on the result | `BATCH GOOD` |
 | **Walk** | Tester agents use the product as each kind of user | Nothing is broken, nothing is untrue |
 | **Gate** | Every check, once, on the commit that ships | `GATE GREEN` |
 | **Release** | Your release steps, in order | The live version answers |
@@ -228,4 +228,4 @@ If you take only three things:
 [MIT](LICENSE) — Copyright (c) 2026 Bilal Durrani.
 
 > [!NOTE]
-> The method comes from daily work on a real product, and Wave 1 dogfooded the core scripts on this repo itself. The generic skills have run one small trial project from end to end, not yet a large one. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.
+> The method builds and releases a large, real product every day, with its own version of these skills. This generic copy is newer: Wave 1 dogfooded the core scripts on this repo itself, and the skills have taken one small trial project from end to end. The limits (20 packages a wave, one in five, three heavy jobs at a time) are starting points, and a push of your main branch is asked every time until you change that in `FACTORY.md`.

@@ -213,8 +213,16 @@ function verifyChecksUnchanged(config) {
 
 function isBaseBranchRef(branch, baseBranch) {
   if (!baseBranch) return false;
+  // A tag may have the same name as a branch: the branch is meant.
+  const commitOf = (name) => {
+    try {
+      return tipOf(wt, name);
+    } catch {
+      return git(wt, "rev-parse", `${name}^{commit}`);
+    }
+  };
   try {
-    return git(wt, "rev-parse", `${branch}^{commit}`) === git(wt, "rev-parse", `${baseBranch}^{commit}`);
+    return commitOf(branch) === commitOf(baseBranch);
   } catch {
     return false;
   }
@@ -228,9 +236,9 @@ function loadRefConfig(ref) {
   }
 }
 
-function verifyBranchConfig(branch, baseConfig, baseBranch) {
+function verifyBranchConfig(branch, baseConfig, baseBranch, commit = branch) {
   try {
-    git(wt, "rev-parse", "--verify", "--quiet", `${branch}^{commit}`);
+    git(wt, "rev-parse", "--verify", "--quiet", `${commit}^{commit}`);
   } catch {
     return; // unknown ref: let merge() report "could not merge <branch>"
   }
@@ -238,7 +246,7 @@ function verifyBranchConfig(branch, baseConfig, baseBranch) {
   if (isBaseBranchRef(branch, baseBranch)) return;
   let text;
   try {
-    text = git(wt, "show", `${branch}:factory.config.json`);
+    text = git(wt, "show", `${commit}:factory.config.json`);
   } catch {
     stop(`STOPPED: branch ${branch} deletes factory.config.json; pass --allow-config-change if intentional`);
   }
@@ -263,38 +271,57 @@ function verifyWorkingConfig(baseConfig, baseBranch, branch) {
   assertConfigMatchesBase(mergedConfig, baseConfig, baseBranch, `after merging ${branch}`);
 }
 
-/** Nothing is merged unless every branch has a good check on the commit it has now. */
+const contains = (commit, older) => git(wt, "merge-base", older, commit) === older;
+const localBranches = () => new Set(git(wt, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").split("\n"));
+
+/** Nothing is merged unless every branch has a good check. Returns the commit that was looked at for each name: that one is merged, whatever is added meanwhile. */
 function verifyChecked(names, config) {
   const inRun = (dir) => fs.existsSync(path.join(dir, STATE_FILE));
   if (runNamed && !inRun(runNamed)) stop(`no ${STATE_FILE} in ${runNamed}`);
   const folders = runNamed ? [path.resolve(runNamed)] : runFolders(mainCheckout(wt), wt, config.runsFolder).filter(inRun);
   const runs = folders.map(readState).filter((s) => runNamed || s.lead);
-  const ready = [], held = [];
+  const packages = runs.flatMap((s) => Object.values(s.packages));
+  const known = localBranches();
+  const commits = new Map(), ready = [], held = [];
+  const judge = (branch, tip) => {
+    const own = packages.filter((p) => branchOf(p) === branch);
+    const pkg = own.findLast((p) => p.status !== "dropped") ?? own[0];
+    if (!pkg && runNamed) return { ok: false, why: "is not a package of this run" };
+    // A branch built on another one brings that one in with it.
+    const hidden = packages.find((p) => {
+      const other = branchOf(p);
+      if (names.includes(other) || !known.has(other)) return false;
+      const itsTip = tipOf(wt, other);
+      return contains(tip, itsTip) && !contains("HEAD", itsTip);
+    });
+    if (hidden && branchOf(hidden) !== branch) return { ok: false, why: `would bring in ${branchOf(hidden)}, which is not in this batch` };
+    if (!pkg) return null;
+    const changes = () => git(wt, "diff", "--name-only", "--ignore-submodules=none", `HEAD...${tip}`);
+    return mayMerge(pkg, tip, pkg.check ? null : changes() ? levelOf(wt, "HEAD", tip).level : "low");
+  };
   for (const branch of names) {
     if (isBaseBranchRef(branch, config.baseBranch)) continue;
-    const pkg = runs.flatMap((s) => Object.values(s.packages)).find((p) => branchOf(p) === branch);
-    if (!pkg && !runNamed) {
+    let tip;
+    if (known.has(branch)) tip = tipOf(wt, branch);
+    else if (packages.length) stop(`could not merge ${branch}: no such branch. Name it exactly as "git branch" shows it`);
+    else continue; // no run: merge() says what is wrong with an unknown name
+    commits.set(branch, tip);
+    if (contains("HEAD", tip)) continue; // merge() says "already in"
+    const verdict = judge(branch, tip);
+    if (!verdict) {
       console.log(`NOTE   ${branch}  belongs to no run with a lead: nobody looked for its check`);
       continue;
     }
-    let tip;
-    try {
-      tip = tipOf(wt, branch);
-    } catch {
-      stop(`could not merge ${branch}: no such branch`);
-    }
-    if (git(wt, "merge-base", tip, "HEAD") === tip) continue; // already in: merge() says so
-    const { ok, why } = !pkg
-      ? { ok: false, why: "is not a package of this run" }
-      : mayMerge(pkg, tip, pkg.check ? null : levelOf(wt, "HEAD", branch).level);
+    const { ok, why } = verdict;
     console.log(`${ok ? "READY" : "STOP "}  ${branch}  ${why}`);
     (ok ? ready : held).push(branch);
   }
   if (held.length) stop(`NOTHING MERGED: ${held.length} not ready.${ready.length ? ` Run again with: ${ready.join(" ")}` : ""}`);
+  return commits;
 }
 
-function merge(branch, into) {
-  const r = spawnSync("git", ["merge", "--no-ff", "--no-commit", branch], { cwd: wt, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+function merge(branch, into, commit = branch) {
+  const r = spawnSync("git", ["merge", "--no-ff", "--no-commit", commit], { cwd: wt, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
   if (/Already up to date/.test(r.stdout)) return "already in";
   const conflicts = git(wt, "diff", "--name-only", "--diff-filter=U");
   if (conflicts) stop(`CONFLICTS in ${branch}, merge left open:\n${conflicts}`);
@@ -336,11 +363,11 @@ if (mode === "merge") {
   if (!into) stop("no branch is checked out there");
   // Any case: on a Mac or Windows disk "git switch MAIN" is main.
   if ((config.protectedBranches || ["main", "master"]).some((b) => b.toLowerCase() === into.toLowerCase())) stop(`will not merge into ${into}: use an integration branch`);
-  verifyChecked(branches, config);
+  const commits = verifyChecked(branches, config);
   let expectedConfig = baseConfig;
-  if (expectedConfig) for (const b of branches) verifyBranchConfig(b, expectedConfig, config.baseBranch);
+  if (expectedConfig) for (const b of branches) verifyBranchConfig(b, expectedConfig, config.baseBranch, commits.get(b));
   for (const b of branches) {
-    const commit = merge(b, into);
+    const commit = merge(b, into, commits.get(b));
     if (typeof commit === "string") {
       console.log(`${b}: ${commit}`);
       continue;
