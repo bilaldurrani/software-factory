@@ -175,6 +175,11 @@ flowchart LR
 
 One main lead keeps the plan, every merge and the release. Today the kit runs one lead at a time. [When it should help, and what we expect to be hard](docs/FLOWS.md#next-several-leads-side-by-side).
 
+Other planned additions (not built yet):
+
+- **Risk-tagged pull requests:** a GitHub Action that runs `level.mjs` against `main`'s config and labels each PR (`risk:low`, `risk:medium`, `risk:high`) with a short check summary, so low-risk PRs can auto-merge while high-risk ones wait for a human owner.
+- **Decision marshaling:** when a builder or lead hits an open business or design question, it parks only that package, batches crisp options to the right person, writes the answer back into the spec and a test, and resumes without guessing.
+
 ## The scripts
 
 | Script | What it does |
