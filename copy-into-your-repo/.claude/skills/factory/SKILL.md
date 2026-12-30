@@ -51,7 +51,7 @@ Make `<runsFolder>/<date>-<run>/` in the main checkout, or, for a background cha
 
 Track run state with `tools/factory/state.mjs`:
 - `init <runDir> --run <name> --lead <lead> --session <id> --go "<text>"` starts the run folder.
-- `package <runDir> <pkg> --status <planned|building|checking|merged|sent-back|dropped> ...` records package transitions, rounds, and planted-fault counts.
+- `package <runDir> <pkg> --status <planned|building|checking|merged|sent-back|dropped> ...` records package transitions, rounds, and planted-fault counts. Copy the counts (`--faults-caught`, `--faults-missed`) from the `Faults:` line in the checker's report; no such line, no count.
 - `lead <runDir> --lead <lead|none> [--session <id>]` sets or releases the active lead.
 - `snapshot <runDir> [--repo <cwd>]` writes `RESUME.md` from `state.json` and live git state.
 - `summary <runDir>` prints a one-screen status summary.
@@ -74,6 +74,7 @@ Take every time from `date`. Never estimate it. After writing to a list file, re
 
 ## 3. Split the work, set the level
 - One area per builder. Each prompt names the files it owns and the files others touch.
+- **A very small task joins a related one** in the same package. Every package costs a builder and mostly a checker, and each reads its rules and the project before it starts. Keep it apart when it would raise the other's level, or when the two must be able to ship or be taken back separately.
 - One worktree per package. Everyone, you too, runs git only in their own. The checker takes over the builder's when the builder has stopped, because git allows a branch in one worktree only.
 - **Your own first:** the integration worktree, where the batch is merged: `git worktree add --no-track -b <run> <project>/.claude/worktrees/<run> <baseBranch>`. `<project>` is the absolute path of the main checkout: a relative path can put one worktree inside another, and it would be deleted with that one. Without `--no-track` a plain `git push` there can go to the main branch. Make each builder's the same way, from your branch, so it holds what is already merged: `git worktree add -b <package> <project>/.claude/worktrees/<package> <run>`. Put the absolute path in its brief.
 - **Start a builder as agent type `factory-builder`, a checker as `factory-checker`** (`.claude/agents/`), with the model named in the call. They run in your folder, so the type tells them to begin every command with `cd "<worktree>" &&`. **Never move your own chat into a worktree** (`EnterWorktree`, `claude --worktree`): Claude Code then stops you, and every agent you start, from writing or running git in any other. Do not use Agent isolation "worktree": it starts from the default branch, so a second wave would miss the first.
@@ -106,6 +107,8 @@ A changed or deleted test, the gate's own tools and the files agents obey are ne
 - A rewritten test counts only when faults were planted and it caught them.
 
 ## 6. Merge in batches
+**Do not wait for the slowest check.** Whenever no batch is running, merge every package whose check has passed; the rest goes into the next batch. Wait only for a package the ready ones depend on.
+
 Read the `Lead:` line first.
 ```bash
 node tools/factory/batch.mjs merge <integration worktree> <branch>... --trailer "<attribution line>"

@@ -17,8 +17,11 @@ The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too
 7. A migration: has its way back, is safe on the rows that exist, takes no long lock.
 8. Run what the builder listed as "written, not run". A line that says "skipped" is not a pass.
 
-**High risk:** plant one fault of your own for every rule the package adds or changes. Report caught or not caught.
-**Rewritten tests:** the same, many faults, most in the files with the biggest cuts. This is where guards disappear without anyone noticing.
+**High risk:** every rule the package adds or changes needs a planted fault that a test catches.
+- **Money, access, sign-in:** plant them all yourself, whatever the builder lists.
+- **Everything else:** read the builder's list first. Repeat two of its faults to see that the list is true. One of them was not caught: do not trust the list, and plant them all. Otherwise plant only for the rules it misses, and spend the time you save on step 2.
+- A fault the builder reports as not caught is yours to settle: add the test, or say why none is needed.
+**Rewritten tests:** all your own, many faults, most in the files with the biggest cuts. This is where guards disappear without anyone noticing.
 **A check that was loosened:** make your own list of cases before you read the builder's.
 
 ## Quality: five questions, answered from the diff with file paths
@@ -29,4 +32,4 @@ The builder's rules (`.claude/skills/factory/builder-brief.md`) hold for you too
 5. **Slop:** read the diff against `.claude/rules/`. Which lines did the task not need? Look for a layer with one user, a guard against what cannot happen, an error turned into an empty result, a comment that repeats the code, sample data that ships, a claim nobody checked. Take out the plain ones yourself and report the rest with file and line. Slop alone is no reason for a second round.
 
 ## Report
-Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the line of each check that shows its result, word for word, and "What slowed me down". Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left. Final reply: at most 120 words, verdicts first.
+Per change: `holds`, `holds with fix`, `partly`, `does not hold: revert`, or `needs the owner`. Then how you tried to break it, what you changed, what you did not check, the line of each check that shows its result, word for word, and "What slowed me down". With planted faults, one line for the run's records: `Faults: <caught> caught, <missed> missed`, your own only, counted before you added a test. Check the level too: `node tools/factory/level.mjs <base> HEAD`. Round 2 is the last: say plainly whether a behaviour fault is left. Final reply: at most 120 words, verdicts first.
